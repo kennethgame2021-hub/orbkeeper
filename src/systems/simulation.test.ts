@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { BUILDING_DEFS, getPopulationCap, getUnlockStatus } from '../entities/buildings';
+import { FollowerState } from '../entities/followers';
+import { Simulation } from './Simulation';
+import type { SimEvent, SimViewport } from './SimContext';
+import { tileCenterAngle } from '../world/arc';
+import { DEFAULT_WORLD_SEED, TerrainType } from '../world/terrain';
+
+const view: SimViewport = {
+  width: 1200,
+  height: 760,
+  zoom: 1,
+  surfacePoint: () => ({ x: 600, y: 420 }),
+  localTransform: () => ({ x: 600, y: 420, rotation: 0 }),
+};
+
+function createSim(): { sim: Simulation; events: SimEvent[] } {
+  const events: SimEvent[] = [];
+  const sim = new Simulation(DEFAULT_WORLD_SEED, view, (event) => events.push(event));
+  return { sim, events };
+}
+
+function advance(sim: Simulation, seconds: number, step = 0.05): void {
+  const iterations = Math.ceil(seconds / step);
+  for (let index = 0; index < iterations; index += 1) {
+    sim.update(step);
+  }
+}
+
+describe('simulation: resources, wishes and powers', () => {
+  it('starts with an altar, three followers with wishes and the documented resources', () => {
+    const { sim } = createSim();
+    expect(sim.state.buildings).toHaveLength(1);
+    expect(sim.state.buildings[0].type).toBe('altar');
+    expect(sim.state.buildings[0].tileIndex).toBe(0);
+    expect(sim.state.followers).toHaveLength(3);
+    expect(sim.state.followers.map((follower) => follower.wish)).toEqual([
+      'rain',
+      'sunlight',
+      'bless',
+    ]);
+    expect(sim.state.resources.mana).toBe(60);
+    expect(sim.state.resources.manaMax).toBe(100);
+    expect(sim.state.resources.faith).toBe(40);
+  });
+
+  it('fulfills wishes with matching wonders and rewards faith', () => {
+    const { sim, events } = createSim();
+    const center = tileCenterAngle(0);
+
+    expect(sim.powers.cast('rain', center)).not.toBeNull();
+    expect(sim.state.stats.wishesFulfilled).toBe(1);
+    expect(sim.powers.cast('sunlight', center)).not.toBeNull();
+    expect(sim.state.stats.wishesFulfilled).toBe(2);
+    expect(sim.powers.cast('bless', center)).not.toBeNull();
+    expect(sim.state.stats.wishesFulfilled).toBe(3);
+
+    expect(sim.state.resources.faith).toBeCloseTo(40 + 18, 5);
+    expect(sim.state.followers.every((follower) => follower.wish === null)).toBe(true);
+    expect(sim.state.followers.some((follower) => follower.state === FollowerState.Cheer)).toBe(true);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'wish')).toBe(true);
+    expect(events.some((event) => event.type === 'toast' && event.message.includes('願望達成'))).toBe(true);
+  });
+
+  it('lets followers bask in sunlight, plays delight cues and spawns collectible sun rewards', () => {
+    const { sim, events } = createSim();
+    const cast = sim.powers.cast('sunlight', tileCenterAngle(0));
+    expect(cast).not.toBeNull();
+
+    advance(sim, 3.6);
+    expect(sim.state.followers.some((follower) => follower.sunJoy > 0)).toBe(true);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'bask')).toBe(true);
+    expect(sim.rewards.length).toBeGreaterThan(0);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'reward')).toBe(true);
+    expect(
+      events.some((event) => event.type === 'toast' && event.message.includes('獎勵小太陽')),
+    ).toBe(true);
+
+    const reward = sim.rewards[0];
+    const faithBefore = sim.state.resources.faith;
+    sim.state.resources.mana = 10;
+    const collected = sim.collectReward(reward.id);
+    expect(collected).not.toBeNull();
+    expect(sim.state.resources.faith).toBeCloseTo(faithBefore + reward.faith, 6);
+    expect(sim.state.resources.mana).toBeCloseTo(10 + reward.mana, 6);
+    expect(sim.rewards.some((item) => item.id === reward.id)).toBe(false);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'eat')).toBe(true);
+    expect(sim.collectReward(reward.id)).toBeNull();
+  });
+
+  it('expires uncollected sun rewards after their lifetime', () => {
+    const { sim } = createSim();
+    sim.powers.cast('sunlight', tileCenterAngle(0));
+    advance(sim, 3.6);
+    expect(sim.rewards.length).toBeGreaterThan(0);
+    advance(sim, 19);
+    expect(sim.rewards).toHaveLength(0);
+  });
+
+  it('rejects powers when mana is insufficient', () => {
+    const { sim, events } = createSim();
+    sim.state.resources.mana = 3;
+    expect(sim.powers.cast('rain', tileCenterAngle(0))).toBeNull();
+    expect(sim.state.effects).toHaveLength(0);
+    expect(events.some((event) => event.type === 'toast' && event.tone === 'warn')).toBe(true);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'error')).toBe(true);
+  });
+
+  it('regenerates mana over time and with sunlight', () => {
+    const { sim } = createSim();
+    sim.state.resources.mana = 10;
+    advance(sim, 5);
+    const baseGain = sim.state.resources.mana - 10;
+    expect(baseGain).toBeGreaterThan(8);
+    expect(baseGain).toBeLessThan(12);
+
+    const { sim: sunny } = createSim();
+    sunny.state.resources.mana = 10;
+    sunny.powers.cast('sunlight', tileCenterAngle(30));
+    const manaAfterCast = sunny.state.resources.mana;
+    advance(sunny, 4);
+    expect(sunny.state.resources.mana - manaAfterCast).toBeGreaterThan(baseGain * 0.75);
+  });
+});
+
+describe('simulation: lightning, fire and rock', () => {
+  it('clears rock into soil, rewards faith and scares nearby followers', () => {
+    const { sim, events } = createSim();
+    const rock = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Rock);
+    expect(rock).toBeDefined();
+    if (!rock) {
+      return;
+    }
+    const faithBefore = sim.state.resources.faith;
+    sim.powers.cast('lightning', tileCenterAngle(rock.index));
+    expect(rock.terrain).toBe(TerrainType.Soil);
+    expect(rock.targetHeight).toBeGreaterThan(0);
+    expect(sim.state.resources.faith).toBeGreaterThanOrEqual(faithBefore + 5);
+    expect(events.some((event) => event.type === 'toast' && event.message.includes('遠古岩層'))).toBe(true);
+    expect(events.some((event) => event.type === 'shake')).toBe(true);
+
+    sim.resources.addMana(60);
+    sim.powers.cast('lightning', tileCenterAngle(3));
+    expect(
+      sim.state.followers.some((follower) => follower.state === FollowerState.Flee),
+    ).toBe(true);
+  });
+
+  it('rain extinguishes burning tiles', () => {
+    const { sim } = createSim();
+    const tile = sim.world.getTile(4);
+    tile.fire = 0.9;
+    sim.powers.cast('rain', tileCenterAngle(4));
+    advance(sim, 1.5);
+    expect(tile.fire).toBe(0);
+  });
+
+  it('watchtowers calm nearby followers during lightning', () => {
+    const { sim } = createSim();
+    sim.debugSpawnFollower();
+    sim.debugSpawnFollower();
+    sim.resources.addFaith(200);
+    expect(getUnlockStatus('watchtower', sim.state).unlocked).toBe(true);
+    const placed = sim.buildings.place('watchtower', 2);
+    expect(placed.ok).toBe(true);
+    expect(sim.buildings.isCalmedAt(tileCenterAngle(0))).toBe(true);
+
+    sim.resources.addMana(100);
+    sim.powers.cast('lightning', tileCenterAngle(0));
+    expect(
+      sim.state.followers.every((follower) => follower.state !== FollowerState.Flee),
+    ).toBe(true);
+  });
+});
+
+describe('simulation: followers and buildings economy', () => {
+  it('followers worship at the altar and generate faith', () => {
+    const { sim } = createSim();
+    const startFaith = sim.state.resources.faith;
+    advance(sim, 30);
+    expect(sim.state.resources.totalFaithEarned).toBeGreaterThan(startFaith);
+    expect(sim.state.resources.mana).toBeLessThanOrEqual(sim.state.resources.manaMax);
+  });
+
+  it('farms auto-assign workers, grow crops and harvest faith', () => {
+    const { sim } = createSim();
+    const placed = sim.buildings.place('farm', 79);
+    expect(placed.ok).toBe(true);
+    expect(placed.building).toBeDefined();
+    const faithAfterBuild = sim.state.resources.faith;
+    expect(faithAfterBuild).toBe(40 - BUILDING_DEFS.farm.cost);
+
+    advance(sim, 28);
+    expect(sim.state.stats.harvests).toBeGreaterThanOrEqual(1);
+    expect(sim.state.resources.faith).toBeGreaterThan(faithAfterBuild + 5);
+    const farm = placed.building;
+    if (farm) {
+      expect(farm.crop).toBeGreaterThanOrEqual(0);
+      expect(farm.crop).toBeLessThanOrEqual(1);
+      expect(farm.power).toBeLessThan(1);
+    }
+  });
+
+  it('houses raise the cap and spawn followers, while altar upgrades unlock the orchard', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(200);
+    expect(getPopulationCap(sim.state.buildings)).toBe(4);
+
+    const house = sim.buildings.place('house', 1);
+    expect(house.ok).toBe(true);
+    expect(getPopulationCap(sim.state.buildings)).toBe(6);
+    expect(sim.state.followers).toHaveLength(4);
+
+    expect(sim.buildings.place('orchard', 2).ok).toBe(false);
+    const altar = sim.state.buildings.find((building) => building.type === 'altar');
+    expect(altar).toBeDefined();
+    if (!altar) {
+      return;
+    }
+
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(altar.level).toBe(2);
+    expect(sim.state.resources.manaMax).toBe(120);
+    expect(getUnlockStatus('orchard', sim.state).unlocked).toBe(true);
+    expect(sim.buildings.place('orchard', 2).ok).toBe(true);
+
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(altar.level).toBe(3);
+    expect(sim.state.resources.manaMax).toBe(140);
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(false);
+  });
+
+  it('cannot build on water, rock or occupied tiles, or without enough faith', () => {
+    const { sim } = createSim();
+    const water = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Water);
+    const rock = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Rock);
+    if (water) {
+      expect(sim.buildings.place('farm', water.index).ok).toBe(false);
+    }
+    if (rock) {
+      expect(sim.buildings.place('farm', rock.index).ok).toBe(false);
+    }
+    expect(sim.buildings.place('farm', 0).ok).toBe(false);
+    sim.state.resources.faith = 5;
+    expect(sim.buildings.place('farm', 3).ok).toBe(false);
+    expect(sim.buildings.canPlace('farm', 3).reason).toContain('信仰不足');
+  });
+});

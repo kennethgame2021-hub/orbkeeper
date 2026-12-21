@@ -1,0 +1,320 @@
+import {
+  BUILDING_DEFS,
+  BUILDABLE_TYPES,
+  createBuilding,
+  getAltar,
+  getUnlockedBuildableTypes,
+  getUpgradeCost,
+  levelValue,
+} from './buildings';
+import type { Building, BuildingType } from './buildings';
+import { FollowerState } from './followers';
+import type { Follower } from './followers';
+import { angleDistanceTiles, tileCenterAngle, wrapPositive } from '../world/arc';
+import type { SimulationContext } from '../systems/SimContext';
+import { TERRAIN_INFO } from '../world/terrain';
+
+export interface PlaceResult {
+  ok: boolean;
+  reason: string;
+  building?: Building;
+}
+
+export interface UpgradePreview {
+  cost: number | null;
+  maxed: boolean;
+  affordable: boolean;
+}
+
+export class BuildingSystem {
+  constructor(private readonly ctx: SimulationContext) {}
+
+  getAltar(): Building | null {
+    return getAltar(this.ctx.state.buildings);
+  }
+
+  getById(id: number): Building | null {
+    return this.ctx.state.buildings.find((building) => building.id === id) ?? null;
+  }
+
+  getAtTile(tileIndex: number): Building | null {
+    return this.ctx.state.buildings.find((building) => building.tileIndex === tileIndex) ?? null;
+  }
+
+  getAssignedWorkers(buildingId: number): Follower[] {
+    return this.ctx.state.followers.filter((follower) => follower.jobId === buildingId);
+  }
+
+  getActiveWorkers(buildingId: number): Follower[] {
+    return this.ctx.state.followers.filter(
+      (follower) =>
+        follower.jobId === buildingId &&
+        follower.state === FollowerState.Work &&
+        follower.arrived,
+    );
+  }
+
+  getUpgradePreview(buildingId: number): UpgradePreview {
+    const building = this.getById(buildingId);
+    if (!building) {
+      return { cost: null, maxed: true, affordable: false };
+    }
+    const def = BUILDING_DEFS[building.type];
+    const cost = getUpgradeCost(def, building.level);
+    if (cost === null) {
+      return { cost: null, maxed: true, affordable: false };
+    }
+    return {
+      cost,
+      maxed: false,
+      affordable: this.ctx.state.resources.faith + 1e-6 >= cost,
+    };
+  }
+
+  canPlace(type: BuildingType, tileIndex: number): { ok: boolean; reason: string } {
+    const def = BUILDING_DEFS[type];
+    if (!def.buildable) {
+      return { ok: false, reason: '此建築無法直接建造' };
+    }
+    const unlock = this.getUnlockFor(type);
+    if (!unlock.unlocked) {
+      return { ok: false, reason: unlock.reason };
+    }
+    const tile = this.ctx.world.getTile(tileIndex);
+    if (!TERRAIN_INFO[tile.terrain].buildable) {
+      return { ok: false, reason: '這裡無法建造' };
+    }
+    if (tile.buildingId !== null) {
+      return { ok: false, reason: '這塊地已被佔用' };
+    }
+    if (tile.fire > 0) {
+      return { ok: false, reason: '火勢未熄，先降下甘霖吧' };
+    }
+    if (this.ctx.state.resources.faith + 1e-6 < def.cost) {
+      return { ok: false, reason: `信仰不足（需要 ${def.cost}）` };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  place(type: BuildingType, tileIndex: number): PlaceResult {
+    const check = this.canPlace(type, tileIndex);
+    if (!check.ok) {
+      return { ok: false, reason: check.reason };
+    }
+    const def = BUILDING_DEFS[type];
+    const state = this.ctx.state;
+    const beforeUnlocked = getUnlockedBuildableTypes(state);
+    if (!this.ctx.resources.spendFaith(def.cost)) {
+      return { ok: false, reason: '信仰不足' };
+    }
+
+    const building = createBuilding(state.nextId++, type, tileIndex, 1);
+    state.buildings.push(building);
+
+    const tile = this.ctx.world.getTile(tileIndex);
+    tile.buildingId = building.id;
+    tile.plant = 'none';
+    tile.plantGrowth = 0;
+    tile.growth = 0;
+    tile.fire = 0;
+
+    const center = tileCenterAngle(tileIndex);
+    const point = this.ctx.view.surfacePoint(center, tile.height + 14);
+    this.ctx.particles.addRing(point.x, point.y, '#fff0c2', 46 * this.ctx.view.zoom + 10, 4, 0.7);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 14,
+      colors: ['#fff1c2', '#ffd27a', '#b9ead9'],
+      speed: [40, 130],
+      size: [3, 6],
+      life: [0.45, 0.85],
+      gravity: 90,
+      kind: 'star',
+    });
+    this.ctx.addFloatingText(`${def.name}落成`, center, tile.height + 78, '#fff7e0', 17);
+    this.ctx.emit({ type: 'sound', name: 'build' });
+
+    if (type === 'house') {
+      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
+      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 7 + this.ctx.random() * 7 });
+      this.ctx.emit({ type: 'toast', message: '民居落成！人口上限提升，新信徒加入', tone: 'good' });
+    }
+
+    this.emitNewUnlocks(beforeUnlocked);
+    this.ctx.emit({ type: 'building-changed' });
+    return { ok: true, reason: '', building };
+  }
+
+  upgrade(buildingId: number): PlaceResult {
+    const building = this.getById(buildingId);
+    if (!building) {
+      return { ok: false, reason: '找不到建築' };
+    }
+    const def = BUILDING_DEFS[building.type];
+    const cost = getUpgradeCost(def, building.level);
+    if (cost === null) {
+      return { ok: false, reason: '已達最高等級' };
+    }
+    if (!this.ctx.resources.spendFaith(cost)) {
+      return { ok: false, reason: `信仰不足（需要 ${cost}）` };
+    }
+
+    const state = this.ctx.state;
+    const beforeUnlocked = getUnlockedBuildableTypes(state);
+    building.level += 1;
+    building.anim = 0;
+    const center = tileCenterAngle(building.tileIndex);
+    const tile = this.ctx.world.getTile(building.tileIndex);
+    const altitude = tile.height + def.hitHeight * 0.75;
+    const point = this.ctx.view.surfacePoint(center, altitude);
+
+    if (building.type === 'altar') {
+      const newManaMax = 100 + (building.level - 1) * 20;
+      this.ctx.resources.setManaMax(newManaMax);
+      this.ctx.resources.addMana(20);
+      this.ctx.addFloatingText(`神壇 Lv.${building.level} · 魔力上限 +20`, center, altitude + 20, '#8fe9df', 17);
+    } else if (building.type === 'house') {
+      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
+      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 7 + this.ctx.random() * 7 });
+      this.ctx.addFloatingText(`民居 Lv.${building.level}`, center, altitude, '#fff7e0', 17);
+    } else {
+      this.ctx.addFloatingText(`${def.name} Lv.${building.level}`, center, altitude, '#fff7e0', 17);
+    }
+
+    this.ctx.particles.addRing(point.x, point.y, '#ffe08a', 54 * this.ctx.view.zoom + 10, 4, 0.75);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 18,
+      colors: ['#ffe08a', '#fff4cf', '#ffd27a', '#b9ead9'],
+      speed: [45, 150],
+      size: [3, 6.5],
+      life: [0.5, 1.0],
+      gravity: -20,
+      kind: 'star',
+    });
+    this.ctx.emit({ type: 'sound', name: 'upgrade' });
+    this.emitNewUnlocks(beforeUnlocked);
+    this.ctx.emit({ type: 'building-changed' });
+    return { ok: true, reason: '', building };
+  }
+
+  update(dt: number): void {
+    for (const building of this.ctx.state.buildings) {
+      building.anim = Math.min(1, building.anim + dt * 2.2);
+      building.blessTimer = Math.max(0, building.blessTimer - dt);
+      if (building.type !== 'farm' && building.type !== 'orchard') {
+        continue;
+      }
+      const def = BUILDING_DEFS[building.type];
+      building.power = Math.max(0, building.power - (def.powerDecay ?? 0.009) * dt);
+      const activeWorkers = this.getActiveWorkers(building.id).length;
+
+      if (building.crop < 1 && activeWorkers > 0) {
+        const growth =
+          levelValue(def.growthRate, building.level, 0.085) *
+          activeWorkers *
+          (building.blessTimer > 0 ? 1.5 : 1) *
+          (building.power > 0.05 ? 1 : 0.15);
+        building.crop = Math.min(1, building.crop + growth * dt);
+      }
+
+      if (building.crop >= 1) {
+        if (activeWorkers > 0) {
+          if (building.harvestTimer <= 0) {
+            building.harvestTimer = 1.0;
+          }
+          building.harvestTimer -= dt;
+          if (building.harvestTimer <= 0) {
+            this.harvest(building);
+          }
+        } else {
+          building.harvestTimer = 0;
+        }
+      } else {
+        building.harvestTimer = 0;
+      }
+    }
+  }
+
+  isCalmedAt(angle: number): boolean {
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'watchtower') {
+        continue;
+      }
+      const def = BUILDING_DEFS.watchtower;
+      const radius = levelValue(def.calmRadius, building.level, 5);
+      if (angleDistanceTiles(angle, tileCenterAngle(building.tileIndex)) <= radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getHarvestBonusAt(angle: number): number {
+    let bonus = 0;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'watchtower') {
+        continue;
+      }
+      const def = BUILDING_DEFS.watchtower;
+      const radius = levelValue(def.calmRadius, building.level, 5);
+      if (angleDistanceTiles(angle, tileCenterAngle(building.tileIndex)) <= radius) {
+        bonus = Math.max(bonus, levelValue(def.harvestBonus, building.level, 0.1));
+      }
+    }
+    return bonus;
+  }
+
+  private harvest(building: Building): void {
+    const def = BUILDING_DEFS[building.type];
+    const center = tileCenterAngle(building.tileIndex);
+    const tile = this.ctx.world.getTile(building.tileIndex);
+    const baseYield = levelValue(def.harvestFaith, building.level, 9);
+    const bonus = this.getHarvestBonusAt(center);
+    const yieldAmount = Math.max(1, Math.round(baseYield * (1 + bonus)));
+
+    this.ctx.resources.addFaith(yieldAmount);
+    this.ctx.state.stats.harvests += 1;
+    building.crop = 0;
+    building.harvestTimer = 0;
+
+    const altitude = tile.height + def.hitHeight + 14;
+    this.ctx.addFloatingText(`+${yieldAmount} 信仰`, center, altitude, '#f0a62e', 19);
+    const point = this.ctx.view.surfacePoint(center, tile.height + def.hitHeight * 0.6);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 12,
+      colors: ['#ffd76a', '#ffe9a6', '#ffb84d', '#fff4cf'],
+      speed: [45, 130],
+      size: [3, 6],
+      life: [0.45, 0.85],
+      gravity: -35,
+      kind: 'star',
+    });
+    this.ctx.emit({ type: 'sound', name: 'harvest' });
+  }
+
+  private getUnlockFor(type: BuildingType): { unlocked: boolean; reason: string } {
+    const state = this.ctx.state;
+    const def = BUILDING_DEFS[type];
+    if (!def.unlock) {
+      return { unlocked: true, reason: '' };
+    }
+    if (def.unlock.altarLevel) {
+      const altar = getAltar(state.buildings);
+      if ((altar?.level ?? 0) < def.unlock.altarLevel) {
+        return { unlocked: false, reason: `需要神壇 Lv.${def.unlock.altarLevel}` };
+      }
+    }
+    if (def.unlock.population && state.followers.length < def.unlock.population) {
+      return { unlocked: false, reason: `需要人口 ${def.unlock.population}` };
+    }
+    return { unlocked: true, reason: '' };
+  }
+
+  private emitNewUnlocks(before: Set<BuildingType>): void {
+    const after = getUnlockedBuildableTypes(this.ctx.state);
+    for (const type of BUILDABLE_TYPES) {
+      if (after.has(type) && !before.has(type)) {
+        this.ctx.emit({ type: 'unlock', building: type });
+      }
+    }
+  }
+}

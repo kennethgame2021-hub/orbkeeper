@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#8fd7f2" />
+    <meta
+      name="description"
+      content="Orbkeeper：星核牧語 — 在 2D 弧形小星球上降下神蹟、引導信徒、建造聚落的原創上帝模擬原型。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Orbkeeper：星核牧語</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" aria-label="可拖曳環繞的 2D 弧形星球"></canvas>
+      <div id="ui-root"></div>
+      <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+        <div class="boot-inner">
+          <div class="boot-orb" aria-hidden="true"></div>
+          <p class="boot-title" data-boot-title>星核牧語</p>
+          <p class="boot-sub" data-boot-sub>正在喚醒沉睡的小星球…</p>
+        </div>
+      </div>
+    </div>
+    <noscript>此原型需要啟用 JavaScript 才能運行。</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

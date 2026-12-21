@@ -1,0 +1,566 @@
+import { BUILDING_DEFS, getAltar, levelValue } from './buildings';
+import type { Building } from './buildings';
+import { FollowerState, createFollower } from './followers';
+import type { Follower, FollowerSpawnOptions, WishType } from './followers';
+import {
+  TILE_ANGLE,
+  angleDistanceTiles,
+  nearestWalkableAngle,
+  pickPathDirection,
+  shortestAngleDelta,
+  tileCenterAngle,
+  wrapPositive,
+} from '../world/arc';
+import type { SimulationContext } from '../systems/SimContext';
+
+const ARRIVE_EPSILON = 0.006;
+const WISH_TYPES: WishType[] = ['rain', 'sunlight', 'bless'];
+const WISH_REWARD = 6;
+
+export class FollowerSystem {
+  private delightCooldown = 0;
+
+  constructor(private readonly ctx: SimulationContext) {}
+
+  update(dt: number): void {
+    this.delightCooldown = Math.max(0, this.delightCooldown - dt);
+    for (const follower of this.ctx.state.followers) {
+      this.updateFollower(follower, dt);
+    }
+  }
+
+  spawn(angle: number, options: FollowerSpawnOptions = {}): Follower {
+    const state = this.ctx.state;
+    const follower = createFollower(state.nextId++, angle, options);
+    state.followers.push(follower);
+
+    const altitude = this.ctx.world.heightAtAngle(follower.angle) + 28;
+    const point = this.ctx.view.surfacePoint(follower.angle, altitude);
+    this.ctx.particles.addRing(point.x, point.y, '#ffe6a3', 28, 3, 0.65);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 10,
+      colors: ['#fff1c2', '#ffd27a', '#9fe8dd'],
+      speed: [30, 95],
+      size: [3, 6],
+      life: [0.4, 0.8],
+      gravity: -20,
+      kind: 'star',
+    });
+    this.ctx.addFloatingText('新信徒', follower.angle, altitude + 22, '#fff7e0', 16);
+    this.ctx.emit({ type: 'sound', name: 'spawn' });
+    return follower;
+  }
+
+  countWorshipers(altarId: number | null): number {
+    if (altarId === null) {
+      return 0;
+    }
+    const altar = this.ctx.buildings.getById(altarId);
+    if (!altar) {
+      return 0;
+    }
+    const altarAngle = tileCenterAngle(altar.tileIndex);
+    let count = 0;
+    for (const follower of this.ctx.state.followers) {
+      if (
+        follower.state === FollowerState.Worship &&
+        follower.arrived &&
+        Math.abs(shortestAngleDelta(follower.angle, altarAngle)) <= 0.085
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  reactToWonder(
+    type: WishType,
+    centerAngle: number,
+    radiusTiles: number,
+    notified: Set<number>,
+    fulfilled: Set<number>,
+  ): number {
+    const radiusRad = radiusTiles * TILE_ANGLE;
+    let fulfilledCount = 0;
+
+    for (const follower of this.ctx.state.followers) {
+      const distance = Math.abs(shortestAngleDelta(centerAngle, follower.angle));
+
+      if (!notified.has(follower.id) && distance <= radiusRad * 2.2) {
+        notified.add(follower.id);
+        if (follower.state !== FollowerState.Flee) {
+          const target = wrapPositive(
+            centerAngle + (this.ctx.random() * 2 - 1) * radiusRad * 0.6,
+          );
+          this.setCheer(follower, target, 2.1 + this.ctx.random() * 0.6);
+        }
+      }
+
+      if (
+        type === 'sunlight' &&
+        follower.state !== FollowerState.Flee &&
+        distance <= radiusRad * 1.75
+      ) {
+        const wasBasking = follower.sunJoy > 0.05;
+        follower.sunJoy = Math.max(follower.sunJoy, 3.0);
+        if (!wasBasking && this.delightCooldown <= 0) {
+          this.delightCooldown = 0.75;
+          this.ctx.emit({ type: 'sound', name: 'bask' });
+          const point = this.ctx.view.surfacePoint(
+            follower.angle,
+            this.ctx.world.heightAtAngle(follower.angle) + 48,
+          );
+          this.ctx.particles.burst(point.x, point.y, {
+            count: 4,
+            colors: ['#ffd27a', '#ffb199', '#fff1c2'],
+            speed: [12, 36],
+            size: [3, 5],
+            life: [0.6, 1.0],
+            gravity: -22,
+            kind: 'star',
+          });
+        }
+      }
+
+      if (type === 'bless' && distance <= radiusRad * 1.5) {
+        follower.blessedTimer = Math.max(follower.blessedTimer, 10);
+      }
+
+      if (
+        follower.wish === type &&
+        !fulfilled.has(follower.id) &&
+        distance <= radiusRad * 1.15
+      ) {
+        fulfilled.add(follower.id);
+        if (this.fulfillWish(follower, type)) {
+          fulfilledCount += 1;
+        }
+      }
+    }
+
+    return fulfilledCount;
+  }
+
+  reactToLightning(centerAngle: number, radiusTiles: number): number {
+    const radiusRad = radiusTiles * TILE_ANGLE;
+    let scared = 0;
+    for (const follower of this.ctx.state.followers) {
+      const distance = Math.abs(shortestAngleDelta(centerAngle, follower.angle));
+      if (distance > radiusRad * 2.6) {
+        continue;
+      }
+      if (this.ctx.buildings.isCalmedAt(follower.angle)) {
+        if (follower.state !== FollowerState.Flee) {
+          follower.blessedTimer = Math.max(follower.blessedTimer, 1.5);
+        }
+        continue;
+      }
+      this.startFlee(follower, centerAngle);
+      scared += 1;
+    }
+    return scared;
+  }
+
+  private updateFollower(follower: Follower, dt: number): void {
+    follower.spawnAnim = Math.min(1, follower.spawnAnim + dt * 2.4);
+    follower.blessedTimer = Math.max(0, follower.blessedTimer - dt);
+    follower.sunJoy = Math.max(0, follower.sunJoy - dt);
+    follower.stateTime += dt;
+
+    if (follower.wish === null) {
+      if (follower.wishCooldown > 0) {
+        follower.wishCooldown = Math.max(0, follower.wishCooldown - dt);
+      }
+      if (follower.wishCooldown <= 0 && follower.state !== FollowerState.Flee) {
+        follower.wish =
+          WISH_TYPES[Math.floor(this.ctx.random() * WISH_TYPES.length)] ?? 'rain';
+      }
+    }
+
+    switch (follower.state) {
+      case FollowerState.Idle: {
+        follower.arrived = true;
+        follower.stateTimer -= dt;
+        if (follower.stateTimer <= 0) {
+          this.decideNextAction(follower);
+        }
+        break;
+      }
+      case FollowerState.Wander: {
+        const target = follower.targetAngle;
+        if (target === null) {
+          this.enterIdle(follower, 0.8);
+          break;
+        }
+        if (this.moveToward(follower, target, follower.speed, dt)) {
+          this.enterIdle(follower, 1.0 + this.ctx.random() * 2.2);
+        }
+        break;
+      }
+      case FollowerState.Work: {
+        const building = follower.jobId !== null ? this.ctx.buildings.getById(follower.jobId) : null;
+        if (!building) {
+          follower.jobId = null;
+          this.enterIdle(follower, 0.4);
+          break;
+        }
+        if (!follower.arrived) {
+          const target = follower.targetAngle ?? this.workSlotAngle(follower, building);
+          if (this.moveToward(follower, target, follower.speed, dt)) {
+            follower.arrived = true;
+            follower.facing =
+              shortestAngleDelta(follower.angle, tileCenterAngle(building.tileIndex)) >= 0 ? 1 : -1;
+            follower.stateTime = 0;
+          }
+        } else {
+          follower.energy = Math.max(0, follower.energy - dt * 0.75);
+          if (follower.energy <= 4) {
+            this.enterIdle(follower, 0.15);
+          }
+        }
+        break;
+      }
+      case FollowerState.Worship: {
+        const altar = getAltar(this.ctx.state.buildings);
+        if (!altar) {
+          this.enterIdle(follower, 0.4);
+          break;
+        }
+        if (!follower.arrived) {
+          const target = follower.targetAngle ?? this.worshipSlotAngle(follower, altar);
+          if (this.moveToward(follower, target, follower.speed, dt)) {
+            follower.arrived = true;
+            follower.facing =
+              shortestAngleDelta(follower.angle, tileCenterAngle(altar.tileIndex)) >= 0 ? 1 : -1;
+            follower.stateTime = 0;
+          }
+        } else {
+          follower.energy = Math.max(0, follower.energy - dt * 0.25);
+          if (follower.stateTime >= 6.0 || follower.energy <= 4) {
+            this.enterIdle(follower, 0.5 + this.ctx.random() * 0.8);
+          }
+        }
+        break;
+      }
+      case FollowerState.Flee: {
+        follower.stateTimer -= dt;
+        if (follower.targetAngle !== null) {
+          this.moveToward(follower, follower.targetAngle, follower.speed * 2.6, dt);
+        }
+        if (follower.stateTimer <= 0) {
+          this.enterIdle(follower, 0.8 + this.ctx.random() * 0.8);
+        }
+        break;
+      }
+      case FollowerState.Cheer: {
+        follower.stateTimer -= dt;
+        if (!follower.arrived && follower.targetAngle !== null) {
+          if (this.moveToward(follower, follower.targetAngle, follower.speed * 1.7, dt)) {
+            follower.arrived = true;
+            follower.stateTime = 0;
+          }
+        }
+        if (follower.stateTimer <= 0) {
+          this.enterIdle(follower, 0.35 + this.ctx.random() * 0.55);
+        }
+        break;
+      }
+      case FollowerState.Rest: {
+        follower.stateTimer -= dt;
+        if (!follower.arrived && follower.targetAngle !== null) {
+          if (this.moveToward(follower, follower.targetAngle, follower.speed, dt)) {
+            follower.arrived = true;
+            follower.stateTime = 0;
+          }
+        } else if (follower.arrived) {
+          follower.energy = Math.min(100, follower.energy + dt * 11);
+        }
+        if (follower.stateTimer <= 0 || follower.energy >= 99.5) {
+          this.enterIdle(follower, 0.3);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private decideNextAction(follower: Follower): void {
+    if (follower.sunJoy > 0.15) {
+      follower.stateTimer = 0.5;
+      return;
+    }
+    if (follower.energy < 22) {
+      this.startRest(follower);
+      return;
+    }
+
+    let building =
+      follower.jobId !== null ? this.ctx.buildings.getById(follower.jobId) : null;
+    if (building && building.type !== 'farm' && building.type !== 'orchard') {
+      follower.jobId = null;
+      building = null;
+    }
+    if (!building) {
+      const job = this.findAvailableJob(follower);
+      if (job) {
+        follower.jobId = job.id;
+        building = job;
+      }
+    }
+    if (building) {
+      this.startWork(follower, building);
+      return;
+    }
+
+    const altar = getAltar(this.ctx.state.buildings);
+    if (altar) {
+      const slots = levelValue(BUILDING_DEFS.altar.worshipSlots, altar.level, 2);
+      const headingToAltar = this.ctx.state.followers.filter(
+        (other) => other.state === FollowerState.Worship,
+      ).length;
+      if (headingToAltar < slots && this.ctx.random() < 0.55) {
+        this.startWorship(follower, altar);
+        return;
+      }
+    }
+
+    this.startWander(follower);
+  }
+
+  private findAvailableJob(follower: Follower): Building | null {
+    const followers = this.ctx.state.followers;
+    const jobs = this.ctx.state.buildings
+      .filter((building) => building.type === 'farm' || building.type === 'orchard')
+      .sort(
+        (a, b) =>
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(a.tileIndex))) -
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(b.tileIndex))),
+      );
+
+    for (const building of jobs) {
+      const def = BUILDING_DEFS[building.type];
+      const slots = levelValue(def.workerSlots, building.level, 1);
+      const assigned = followers.filter(
+        (other) => other.id !== follower.id && other.jobId === building.id,
+      ).length;
+      if (assigned >= slots) {
+        continue;
+      }
+      const target = tileCenterAngle(building.tileIndex);
+      const direction = pickPathDirection(follower.angle, target, (index) =>
+        this.isBlocked(index),
+      );
+      if (direction !== 0) {
+        return building;
+      }
+    }
+    return null;
+  }
+
+  private startWork(follower: Follower, building: Building): void {
+    const target = this.workSlotAngle(follower, building);
+    const direction = pickPathDirection(follower.angle, target, (index) => this.isBlocked(index));
+    if (direction === 0 && Math.abs(shortestAngleDelta(follower.angle, target)) > 0.02) {
+      if (follower.jobId === building.id) {
+        follower.jobId = null;
+      }
+      this.enterIdle(follower, 0.7);
+      return;
+    }
+    follower.state = FollowerState.Work;
+    follower.stateTimer = 0;
+    follower.stateTime = 0;
+    follower.arrived = false;
+    follower.targetAngle = target;
+    follower.pathDir = direction;
+  }
+
+  private startWorship(follower: Follower, altar: Building): void {
+    const target = this.worshipSlotAngle(follower, altar);
+    const direction = pickPathDirection(follower.angle, target, (index) => this.isBlocked(index));
+    if (direction === 0 && Math.abs(shortestAngleDelta(follower.angle, target)) > 0.02) {
+      this.enterIdle(follower, 0.6);
+      return;
+    }
+    follower.state = FollowerState.Worship;
+    follower.stateTimer = 0;
+    follower.stateTime = 0;
+    follower.arrived = false;
+    follower.targetAngle = target;
+    follower.pathDir = direction;
+  }
+
+  private startWander(follower: Follower): void {
+    const candidate = wrapPositive(
+      follower.angle + (this.ctx.random() * 2 - 1) * TILE_ANGLE * 7,
+    );
+    const snapped = this.ctx.world.nearestWalkable(candidate, 4);
+    if (snapped === null || angleDistanceTiles(follower.angle, snapped) < 0.7) {
+      this.enterIdle(follower, 0.8 + this.ctx.random() * 1.2);
+      return;
+    }
+    const direction = pickPathDirection(follower.angle, snapped, (index) => this.isBlocked(index));
+    if (direction === 0) {
+      this.enterIdle(follower, 0.8 + this.ctx.random() * 1.2);
+      return;
+    }
+    follower.state = FollowerState.Wander;
+    follower.stateTimer = 0;
+    follower.stateTime = 0;
+    follower.arrived = false;
+    follower.targetAngle = snapped;
+    follower.pathDir = direction;
+  }
+
+  private startRest(follower: Follower): void {
+    const houses = this.ctx.state.buildings.filter((building) => building.type === 'house');
+    const altar = getAltar(this.ctx.state.buildings);
+    let target: number | null = null;
+    if (houses.length > 0) {
+      const nearest = houses.reduce((best, building) => {
+        const bestDistance = Math.abs(
+          shortestAngleDelta(follower.angle, tileCenterAngle(best.tileIndex)),
+        );
+        const distance = Math.abs(
+          shortestAngleDelta(follower.angle, tileCenterAngle(building.tileIndex)),
+        );
+        return distance < bestDistance ? building : best;
+      });
+      target = tileCenterAngle(nearest.tileIndex);
+    } else if (altar) {
+      target = tileCenterAngle(altar.tileIndex);
+    }
+    const snapped =
+      target !== null ? this.ctx.world.nearestWalkable(target, 3) : follower.angle;
+    const goal = snapped ?? follower.angle;
+    const direction = pickPathDirection(follower.angle, goal, (index) => this.isBlocked(index));
+    follower.state = FollowerState.Rest;
+    follower.stateTimer = 4.8;
+    follower.stateTime = 0;
+    follower.targetAngle = direction === 0 ? follower.angle : goal;
+    follower.pathDir = direction;
+    follower.arrived = direction === 0 || Math.abs(shortestAngleDelta(follower.angle, goal)) < 0.02;
+  }
+
+  private startFlee(follower: Follower, centerAngle: number): void {
+    const delta = shortestAngleDelta(centerAngle, follower.angle);
+    const away = delta >= 0 ? 1 : -1;
+    let target: number | null = null;
+    let direction: 1 | -1 | 0 = 0;
+
+    for (const tilesAway of [5, 4, 3]) {
+      const candidate = wrapPositive(follower.angle + away * tilesAway * TILE_ANGLE);
+      const snapped = nearestWalkableAngle(candidate, 4, (index) =>
+        this.ctx.world.isWalkable(index),
+      );
+      if (snapped === null) {
+        continue;
+      }
+      const path = pickPathDirection(follower.angle, snapped, (index) => this.isBlocked(index));
+      if (path !== 0) {
+        target = snapped;
+        direction = path;
+        break;
+      }
+    }
+
+    follower.sunJoy = 0;
+    follower.state = FollowerState.Flee;
+    follower.stateTimer = 2.6;
+    follower.stateTime = 0;
+    follower.targetAngle = target ?? follower.angle;
+    follower.pathDir = direction;
+    follower.arrived = target === null;
+  }
+
+  private setCheer(follower: Follower, target: number, timer: number): void {
+    const snapped = nearestWalkableAngle(target, 3, (index) => this.ctx.world.isWalkable(index));
+    const goal = snapped ?? follower.angle;
+    const direction = pickPathDirection(follower.angle, goal, (index) => this.isBlocked(index));
+    follower.state = FollowerState.Cheer;
+    follower.stateTimer = timer;
+    follower.stateTime = 0;
+    follower.targetAngle = direction === 0 ? follower.angle : goal;
+    follower.pathDir = direction;
+    follower.arrived =
+      direction === 0 || Math.abs(shortestAngleDelta(follower.angle, follower.targetAngle)) < 0.02;
+  }
+
+  private fulfillWish(follower: Follower, type: WishType): boolean {
+    if (follower.wish !== type) {
+      return false;
+    }
+    follower.wish = null;
+    follower.wishCooldown = 22 + this.ctx.random() * 12;
+    this.ctx.addFaith(WISH_REWARD, 'wish');
+    this.ctx.state.stats.wishesFulfilled += 1;
+
+    const altitude = this.ctx.world.heightAtAngle(follower.angle) + 46;
+    this.ctx.addFloatingText(
+      `願望達成 +${WISH_REWARD} 信仰`,
+      follower.angle,
+      altitude,
+      '#f0a62e',
+      17,
+    );
+    const point = this.ctx.view.surfacePoint(follower.angle, altitude);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 14,
+      colors: ['#ffe08a', '#ffd27a', '#fff4cf', '#f7a8c4'],
+      speed: [40, 125],
+      size: [3, 6],
+      life: [0.5, 0.9],
+      gravity: -30,
+      kind: 'star',
+    });
+    this.ctx.emit({ type: 'sound', name: 'wish' });
+    if (this.ctx.state.stats.wishesFulfilled === 1) {
+      this.ctx.emit({
+        type: 'toast',
+        message: '信徒的願望達成了！信仰 +6',
+        tone: 'good',
+      });
+    }
+    return true;
+  }
+
+  private moveToward(follower: Follower, target: number, speed: number, dt: number): boolean {
+    const delta = shortestAngleDelta(follower.angle, target);
+    const direction = follower.pathDir !== 0 ? follower.pathDir : delta >= 0 ? 1 : -1;
+    const step = speed * dt;
+    if (Math.abs(delta) <= Math.max(ARRIVE_EPSILON, step)) {
+      follower.angle = wrapPositive(target);
+      follower.arrived = true;
+      return true;
+    }
+    follower.angle = wrapPositive(follower.angle + direction * step);
+    follower.facing = direction;
+    return false;
+  }
+
+  private enterIdle(follower: Follower, timer: number): void {
+    follower.state = FollowerState.Idle;
+    follower.stateTimer = timer;
+    follower.stateTime = 0;
+    follower.arrived = true;
+    follower.targetAngle = null;
+    follower.pathDir = 0;
+  }
+
+  private workSlotAngle(follower: Follower, building: Building): number {
+    const center = tileCenterAngle(building.tileIndex);
+    const offset = (((follower.id * 7 + building.id) % 5) - 2) * 0.1 * TILE_ANGLE;
+    return wrapPositive(center + offset);
+  }
+
+  private worshipSlotAngle(follower: Follower, altar: Building): number {
+    const center = tileCenterAngle(altar.tileIndex);
+    const offset = ((follower.id % 2 === 0 ? -1 : 1) * 0.24 + ((follower.id % 3) - 1) * 0.04) * TILE_ANGLE;
+    return wrapPositive(center + offset);
+  }
+
+  private isBlocked(index: number): boolean {
+    return !this.ctx.world.isWalkable(index);
+  }
+}

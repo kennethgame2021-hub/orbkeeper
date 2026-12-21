@@ -1,0 +1,17 @@
+export type SoundName =
+  | 'ui'
+  | 'select'
+  | 'rain'
+  | 'sun'
+  | 'bask'
+  | 'reward'
+  | 'eat'
+  | 'lightning'
+  | 'bless'
+  | 'wish'
+  | 'harvest'
+  | 'build'
+  | 'upgrade'
+  | 'error'
+  | 'spawn'
+  | 'unlock';

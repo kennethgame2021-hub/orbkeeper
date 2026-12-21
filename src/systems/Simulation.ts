@@ -1,0 +1,291 @@
+import { BUILDING_DEFS, getAltar, getPopulationCap, levelValue } from '../entities/buildings';
+import { BuildingSystem } from '../entities/BuildingSystem';
+import { FollowerSystem } from '../entities/FollowerSystem';
+import { FollowerState } from '../entities/followers';
+import type { Follower } from '../entities/followers';
+import { ParticleSystem } from '../powers/ParticleSystem';
+import { PowerSystem } from '../powers/PowerSystem';
+import {
+  SUN_REWARD_BASK_TIME,
+  SUN_REWARD_FAITH,
+  SUN_REWARD_MANA,
+  SUN_REWARD_MAX_ACTIVE,
+  SUN_REWARD_TTL,
+} from '../powers/rewards';
+import type { SunReward } from '../powers/rewards';
+import { tileCenterAngle, wrapPositive } from '../world/arc';
+import { World } from '../world/World';
+import { createInitialState } from './GameState';
+import type { GameState } from './GameState';
+import { ResourceSystem } from './ResourceSystem';
+import type { SimEvent, SimulationContext, SimViewport } from './SimContext';
+
+export class Simulation implements SimulationContext {
+  state: GameState;
+  readonly world: World;
+  readonly resources: ResourceSystem;
+  readonly particles = new ParticleSystem();
+  readonly buildings: BuildingSystem;
+  readonly followers: FollowerSystem;
+  readonly powers: PowerSystem;
+  readonly rewards: SunReward[] = [];
+  private readonly eventHandler: (event: SimEvent) => void;
+  private readonly baskTimers = new Map<number, number>();
+  private pulseTimer = 0.7;
+  private rewardTutorialShown = false;
+  private rewardSoundCooldown = 0;
+
+  constructor(
+    readonly seed: number,
+    readonly view: SimViewport,
+    eventHandler: (event: SimEvent) => void,
+    existingState?: GameState,
+  ) {
+    this.state = existingState ?? createInitialState(seed);
+    this.eventHandler = eventHandler;
+    this.world = new World(this.state.tiles);
+    this.resources = new ResourceSystem(this.state.resources);
+    this.buildings = new BuildingSystem(this);
+    this.followers = new FollowerSystem(this);
+    this.powers = new PowerSystem(this);
+  }
+
+  random(): number {
+    return Math.random();
+  }
+
+  emit(event: SimEvent): void {
+    this.eventHandler(event);
+  }
+
+  addFaith(amount: number, _source: string): void {
+    this.resources.addFaith(amount);
+  }
+
+  addFloatingText(
+    text: string,
+    angle: number,
+    altitude: number,
+    color = '#fff7e0',
+    size = 18,
+  ): void {
+    const point = this.view.surfacePoint(angle, altitude);
+    this.particles.addText(text, point.x, point.y, color, size);
+  }
+
+  surfaceScreenPoint(angle: number, altitude = 0): { x: number; y: number } {
+    return this.view.surfacePoint(angle, altitude);
+  }
+
+  update(dt: number): void {
+    const state = this.state;
+    const altar = getAltar(state.buildings);
+    const worshipers = this.followers.countWorshipers(altar?.id ?? null);
+
+    if (altar && worshipers > 0) {
+      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.7);
+      this.resources.addFaith(rate * worshipers * dt);
+    }
+
+    this.resources.update(dt, {
+      worshipers,
+      sunEffects: this.powers.countActive('sunlight'),
+      altarLevel: altar?.level ?? 1,
+    });
+
+    this.world.update(dt, this.random);
+    this.powers.update(dt);
+    this.buildings.update(dt);
+    this.followers.update(dt);
+    this.updateSunRewards(dt);
+    this.updateSpawning(dt);
+    this.particles.update(dt);
+    this.updateAltarPulse(dt, altar, worshipers);
+    state.stats.playTime += dt;
+  }
+
+  collectReward(id: number): SunReward | null {
+    const index = this.rewards.findIndex((reward) => reward.id === id);
+    if (index < 0) {
+      return null;
+    }
+    const [reward] = this.rewards.splice(index, 1);
+    this.resources.addFaith(reward.faith);
+    this.resources.addMana(reward.mana);
+
+    const point = this.view.surfacePoint(reward.angle, reward.altitude);
+    this.particles.burst(point.x, point.y, {
+      count: 20,
+      colors: ['#ffe08a', '#ffd27a', '#fff4cf', '#ffb199', '#9fe8dd'],
+      speed: [55, 170],
+      size: [3, 7],
+      life: [0.5, 1.0],
+      gravity: 60,
+      kind: 'star',
+    });
+    this.particles.burst(point.x, point.y, {
+      count: 6,
+      colors: ['#ffb199', '#ffd27a', '#ff8fa8'],
+      speed: [30, 80],
+      size: [4, 6],
+      life: [0.6, 1.0],
+      gravity: -30,
+      kind: 'heart',
+    });
+    this.particles.addRing(
+      point.x,
+      point.y,
+      'rgba(255,214,130,0.9)',
+      Math.max(30, 46 * this.view.zoom),
+      4,
+      0.55,
+    );
+    this.addFloatingText(
+      `好好吃！+${reward.faith} 信仰 +${reward.mana} 魔力`,
+      reward.angle,
+      reward.altitude + 20,
+      '#ffcf5a',
+      18,
+    );
+    this.emit({ type: 'sound', name: 'eat' });
+    return reward;
+  }
+
+  debugSpawnFollower(): Follower {
+    const altar = getAltar(this.state.buildings);
+    const center = tileCenterAngle(altar?.tileIndex ?? 0);
+    const angle = wrapPositive(center + (Math.random() * 2 - 1) * 0.12);
+    return this.followers.spawn(angle, { wishCooldown: 3 + Math.random() * 4 });
+  }
+
+  private updateSunRewards(dt: number): void {
+    this.rewardSoundCooldown = Math.max(0, this.rewardSoundCooldown - dt);
+
+    for (const reward of this.rewards) {
+      reward.age += dt;
+    }
+    for (let index = this.rewards.length - 1; index >= 0; index -= 1) {
+      if (this.rewards[index].age >= this.rewards[index].ttl) {
+        this.rewards.splice(index, 1);
+      }
+    }
+
+    const activeIds = new Set<number>();
+    for (const follower of this.state.followers) {
+      const basking =
+        follower.sunJoy > 0.05 &&
+        follower.arrived &&
+        (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
+      if (!basking) {
+        continue;
+      }
+      activeIds.add(follower.id);
+      const timer = (this.baskTimers.get(follower.id) ?? 0) + dt;
+      if (timer >= SUN_REWARD_BASK_TIME) {
+        this.spawnSunReward(follower);
+        this.baskTimers.set(follower.id, -999);
+      } else {
+        this.baskTimers.set(follower.id, timer);
+      }
+    }
+    for (const id of [...this.baskTimers.keys()]) {
+      if (!activeIds.has(id)) {
+        this.baskTimers.delete(id);
+      }
+    }
+  }
+
+  private spawnSunReward(follower: Follower): void {
+    if (this.rewards.length >= SUN_REWARD_MAX_ACTIVE) {
+      this.rewards.shift();
+    }
+    const angle = wrapPositive(follower.angle + (Math.random() * 2 - 1) * 0.022);
+    const altitude = this.world.heightAtAngle(follower.angle) + 88 + Math.random() * 16;
+    const reward: SunReward = {
+      id: this.state.nextId++,
+      angle,
+      altitude,
+      age: 0,
+      ttl: SUN_REWARD_TTL,
+      wobble: Math.random() * Math.PI * 2,
+      faith: SUN_REWARD_FAITH,
+      mana: SUN_REWARD_MANA,
+    };
+    this.rewards.push(reward);
+
+    const point = this.view.surfacePoint(angle, altitude);
+    this.particles.addRing(
+      point.x,
+      point.y,
+      'rgba(255,214,130,0.85)',
+      Math.max(24, 34 * this.view.zoom),
+      3,
+      0.65,
+    );
+    this.particles.burst(point.x, point.y, {
+      count: 10,
+      colors: ['#ffe08a', '#fff4cf', '#ffd27a'],
+      speed: [30, 85],
+      size: [3, 6],
+      life: [0.5, 0.9],
+      gravity: -25,
+      kind: 'star',
+    });
+    if (this.rewardSoundCooldown <= 0) {
+      this.rewardSoundCooldown = 0.35;
+      this.emit({ type: 'sound', name: 'reward' });
+    }
+    if (!this.rewardTutorialShown) {
+      this.rewardTutorialShown = true;
+      this.emit({
+        type: 'toast',
+        message: '信徒曬得好舒服，掉出了獎勵小太陽！點擊小太陽吃掉牠',
+        tone: 'good',
+      });
+    }
+  }
+
+  private updateSpawning(dt: number): void {
+    const state = this.state;
+    const cap = getPopulationCap(state.buildings);
+    if (state.followers.length < cap) {
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        const houses = state.buildings.filter((building) => building.type === 'house');
+        const source =
+          houses.length > 0
+            ? houses[Math.floor(Math.random() * houses.length)]
+            : getAltar(state.buildings);
+        const baseAngle = source ? tileCenterAngle(source.tileIndex) : tileCenterAngle(0);
+        const angle = wrapPositive(baseAngle + (Math.random() * 2 - 1) * 0.11);
+        this.followers.spawn(angle, { wishCooldown: 8 + Math.random() * 8 });
+        state.spawnTimer = 20 + Math.random() * 10;
+      }
+    } else {
+      state.spawnTimer = Math.min(state.spawnTimer <= 0 ? 12 : state.spawnTimer, 12);
+    }
+  }
+
+  private updateAltarPulse(
+    dt: number,
+    altar: ReturnType<typeof getAltar>,
+    _worshipers: number,
+  ): void {
+    this.pulseTimer -= dt;
+    if (this.pulseTimer > 0 || !altar) {
+      return;
+    }
+    this.pulseTimer = 1.15;
+    const center = tileCenterAngle(altar.tileIndex);
+    const altitude = this.world.heightAtAngle(center) + 64;
+    const point = this.view.surfacePoint(center, altitude);
+    this.particles.addRing(
+      point.x,
+      point.y,
+      'rgba(255,224,138,0.55)',
+      Math.max(18, 30 * this.view.zoom),
+      2,
+      0.8,
+    );
+  }
+}
