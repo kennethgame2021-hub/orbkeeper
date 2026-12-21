@@ -55,6 +55,7 @@ export interface HudActions {
   onToggleBuildTray(): void;
   onZoomIn(): void;
   onZoomOut(): void;
+  onFocusAltar(): void;
   onResetView(): void;
   onToggleMute(): void;
   onOpenMenu(): void;
@@ -449,6 +450,11 @@ export class Hud {
         </div>
       </aside>
 
+      <button type="button" class="altar-jump panel" data-action="focus-altar" aria-label="回到神壇" title="回到神壇並查看升級">
+        <span class="altar-jump-icon" aria-hidden="true">${ICONS.altar}</span>
+        <span class="altar-jump-label">神壇</span>
+      </button>
+
       <div class="hint-pill" data-hint></div>
 
       <section class="build-tray panel" data-tray aria-label="建造選單">
@@ -683,6 +689,9 @@ export class Hud {
           break;
         case 'zoom-out':
           this.actions.onZoomOut();
+          break;
+        case 'focus-altar':
+          this.actions.onFocusAltar();
           break;
         case 'reset-view':
           this.actions.onResetView();

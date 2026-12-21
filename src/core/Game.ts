@@ -9,6 +9,7 @@ import { AudioSynth } from '../audio/AudioSynth';
 import {
   BUILDABLE_TYPES,
   BUILDING_DEFS,
+  getAltar,
   getPopulationCap,
   getUnlockStatus,
   getUpgradeCost,
@@ -92,6 +93,7 @@ export class Game {
     onToggleBuildTray: () => this.toggleBuildTray(),
     onZoomIn: () => this.zoomBy(1.22),
     onZoomOut: () => this.zoomBy(0.82),
+    onFocusAltar: () => this.focusAltar(),
     onResetView: () => {
       this.view.resetView();
       this.audio.play('ui');
@@ -183,7 +185,7 @@ export class Game {
     } else if (this.saveManager.lastError) {
       this.hud.toast('本機存檔讀取失敗，已開始新世界', 'warn');
     } else {
-      this.hud.toast('歡迎，牧語者！完成信徒頭上的願望，開始你的小星球', 'info');
+      this.hud.toast('歡迎，牧語者！中間的水晶祭台就是神壇，左側按鈕可隨時回去', 'info');
     }
   }
 
@@ -294,6 +296,27 @@ export class Game {
   private zoomBy(factor: number): void {
     this.view.zoomBy(factor);
     this.audio.play('ui');
+  }
+
+  private focusAltar(): void {
+    const altar = getAltar(this.simulation.state.buildings);
+    if (!altar) {
+      this.hud.toast('目前世界裡沒有神壇', 'warn');
+      return;
+    }
+    if (this.activeTool.kind !== 'move' || this.trayOpen) {
+      this.selectTool({ kind: 'move' });
+    } else {
+      this.audio.play('ui');
+    }
+    this.view.focusAngle(tileCenterAngle(altar.tileIndex), 1);
+    this.selection = { kind: 'building', buildingId: altar.id };
+    this.currentInfoSource = this.selectionToSource(this.selection);
+    this.hover = null;
+    this.hoverKey = '';
+    this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+    this.hud.toast(`已回到神壇（Lv.${altar.level}）`, 'info');
+    this.refreshHud(true);
   }
 
   private toggleMute(): void {

@@ -763,6 +763,96 @@ button {
   line-height: 1.4;
 }
 
+.altar-jump {
+  position: absolute;
+  top: calc(96px + env(safe-area-inset-top, 0px));
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 56px;
+  padding: 7px 4px 6px;
+  border-radius: 19px;
+  color: var(--teal-deep);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  animation: altar-breathe 3.2s ease-in-out infinite;
+  transition:
+    transform 0.16s ease,
+    border-color 0.18s ease;
+}
+
+.altar-jump:hover {
+  border-color: rgba(31, 157, 146, 0.42);
+  transform: scale(1.06);
+}
+
+.altar-jump:active {
+  transform: scale(0.95);
+}
+
+.altar-jump:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.altar-jump-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #ffffff;
+  background: linear-gradient(180deg, #8fe9df, #2f9d94);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 4px 10px rgba(31, 157, 146, 0.28);
+}
+
+.altar-jump-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.altar-jump-icon::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #fffaf0;
+  border-radius: 50%;
+  background: #ffd27a;
+  box-shadow: 0 0 0 2px rgba(255, 210, 122, 0.25);
+}
+
+.altar-jump-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+@keyframes altar-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 12px 32px rgba(30, 70, 75, 0.16),
+      0 2px 6px rgba(30, 70, 75, 0.08);
+  }
+  50% {
+    box-shadow:
+      0 12px 32px rgba(30, 70, 75, 0.16),
+      0 0 0 5px rgba(255, 210, 122, 0.22);
+  }
+}
+
 .hint-pill {
   position: absolute;
   bottom: calc(98px + env(safe-area-inset-bottom, 0px));
@@ -1660,6 +1750,38 @@ noscript {
     padding: 10px;
   }
 
+  .altar-jump {
+    top: 50%;
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    gap: 2px;
+    width: 48px;
+    padding: 6px 3px 5px;
+    border-radius: 16px;
+    transform: translateY(-50%);
+  }
+
+  .altar-jump:hover {
+    transform: translateY(-50%) scale(1.06);
+  }
+
+  .altar-jump:active {
+    transform: translateY(-50%) scale(0.95);
+  }
+
+  .altar-jump-icon {
+    width: 29px;
+    height: 29px;
+  }
+
+  .altar-jump-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .altar-jump-label {
+    font-size: 9.5px;
+  }
+
   .info-card {
     right: calc(10px + env(safe-area-inset-right, 0px));
     bottom: calc(84px + env(safe-area-inset-bottom, 0px));
@@ -2054,6 +2176,29 @@ noscript {
     font-size: 9.5px;
   }
 
+  .altar-jump {
+    top: calc(62px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    gap: 1px;
+    width: 44px;
+    padding: 4px 3px;
+    border-radius: 14px;
+  }
+
+  .altar-jump-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .altar-jump-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .altar-jump-label {
+    font-size: 8.5px;
+  }
+
   .info-card {
     bottom: calc(104px + env(safe-area-inset-bottom, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
@@ -2171,7 +2316,8 @@ noscript {
 
 @media (prefers-reduced-motion: reduce) {
   .boot-orb,
-  .toast {
+  .toast,
+  .altar-jump {
     animation: none;
   }
 

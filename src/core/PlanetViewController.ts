@@ -168,6 +168,19 @@ export class PlanetViewController implements SimViewport {
     this.pinching = false;
   }
 
+  focusAngle(angle: number, minZoomFactor = 1): void {
+    const target = wrapPositive(angle);
+    this.targetAngle = this.angleValue + shortestAngleDelta(this.angleValue, target);
+    this.targetZoomFactor = clamp(
+      Math.max(this.targetZoomFactor, minZoomFactor),
+      MIN_ZOOM_FACTOR,
+      MAX_ZOOM_FACTOR,
+    );
+    this.angleVelocity = 0;
+    this.panning = false;
+    this.pinching = false;
+  }
+
   setPose(angle: number, zoomFactor: number): void {
     const nextAngle = wrapPositive(angle);
     this.angleValue = nextAngle;

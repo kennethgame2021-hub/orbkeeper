@@ -1147,6 +1147,21 @@ export class GameRenderer {
       ctx.scale(pop * artScale, pop * artScale);
       drawBuildingArt(ctx, building, tile, time, worshipers);
       ctx.restore();
+
+      if (building.type === 'altar') {
+        const labelPoint = this.view.surfacePoint(
+          center,
+          sim.world.heightAtAngle(center) + 150,
+        );
+        if (
+          labelPoint.x > -80 &&
+          labelPoint.x < this.width + 80 &&
+          labelPoint.y > -30 &&
+          labelPoint.y < this.height + 30
+        ) {
+          drawAltarLabel(ctx, labelPoint.x, labelPoint.y, building.level, time);
+        }
+      }
     }
 
     const preview = state.preview;
@@ -2420,6 +2435,64 @@ function drawWatchtower(ctx: CanvasRenderingContext2D, building: Building, time:
   ctx.lineTo(0, -height - 50);
   ctx.closePath();
   ctx.fill();
+}
+
+function drawAltarLabel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  level: number,
+  time: number,
+): void {
+  const text = `神壇 Lv.${level}`;
+  const bob = Math.sin(time * 2.2) * 2;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.font = '700 12px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  const textWidth = ctx.measureText(text).width;
+  const width = textWidth + 34;
+  const height = 24;
+
+  ctx.fillStyle = 'rgba(20, 45, 45, 0.16)';
+  roundedPath(ctx, -width / 2 + 1, -height / 2 + 3, width, height, 12);
+  ctx.fill();
+
+  fillRounded(ctx, -width / 2, -height / 2, width, height, 12, 'rgba(255, 250, 240, 0.95)');
+  roundedPath(ctx, -width / 2, -height / 2, width, height, 12);
+  ctx.strokeStyle = 'rgba(31, 157, 146, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const iconX = -width / 2 + 14;
+  ctx.fillStyle = '#2f9d94';
+  ctx.beginPath();
+  ctx.moveTo(iconX, -6.5);
+  ctx.lineTo(iconX + 5, 0);
+  ctx.lineTo(iconX, 6.5);
+  ctx.lineTo(iconX - 5, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#b9f4ec';
+  ctx.beginPath();
+  ctx.moveTo(iconX - 1.5, -3);
+  ctx.lineTo(iconX + 2, 0);
+  ctx.lineTo(iconX - 1.5, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#173f3d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 8, 0.5);
+
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.95)';
+  ctx.beginPath();
+  ctx.moveTo(-5, height / 2 - 1);
+  ctx.lineTo(0, height / 2 + 6);
+  ctx.lineTo(5, height / 2 - 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawStatusBubble(
