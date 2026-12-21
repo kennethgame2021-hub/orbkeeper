@@ -628,55 +628,55 @@ button {
   cursor: default;
 }
 
-.info-card.info-card--building,
+.info-card.info-card--building, .info-card.info-card--tile,
 .info-card.info-card--follower {
   width: 248px;
   padding: 10px 12px 11px;
   border-radius: 17px;
 }
 
-.info-card--building .info-head,
+.info-card--building .info-head, .info-card--tile .info-head,
 .info-card--follower .info-head {
   margin-bottom: 6px;
 }
 
-.info-card--building .info-eyebrow,
+.info-card--building .info-eyebrow, .info-card--tile .info-eyebrow,
 .info-card--follower .info-eyebrow {
   font-size: 8px;
   letter-spacing: 0.16em;
 }
 
-.info-card--building .info-badge,
+.info-card--building .info-badge, .info-card--tile .info-badge,
 .info-card--follower .info-badge {
   padding: 3px 8px;
   font-size: 9px;
 }
 
-.info-card--building .info-main,
+.info-card--building .info-main, .info-card--tile .info-main,
 .info-card--follower .info-main {
   gap: 8px;
 }
 
-.info-card--building .info-swatch,
+.info-card--building .info-swatch, .info-card--tile .info-swatch,
 .info-card--follower .info-swatch {
   width: 30px;
   height: 30px;
   border-radius: 10px;
 }
 
-.info-card--building .info-title,
+.info-card--building .info-title, .info-card--tile .info-title,
 .info-card--follower .info-title {
   font-size: 15px;
   letter-spacing: 0.04em;
 }
 
-.info-card--building .info-subtitle,
+.info-card--building .info-subtitle, .info-card--tile .info-subtitle,
 .info-card--follower .info-subtitle {
   margin-top: 1px;
   font-size: 9.5px;
 }
 
-.info-card--building .info-desc,
+.info-card--building .info-desc, .info-card--tile .info-desc,
 .info-card--follower .info-desc {
   display: -webkit-box;
   overflow: hidden;
@@ -687,35 +687,76 @@ button {
   -webkit-line-clamp: 2;
 }
 
-.info-card--building .info-stats,
+.info-card--building .info-stats, .info-card--tile .info-stats,
 .info-card--follower .info-stats {
   gap: 4px;
   margin-top: 7px;
 }
 
-.info-card--building .info-stat,
+.info-card--building .info-stat, .info-card--tile .info-stat,
 .info-card--follower .info-stat {
   padding: 4px 7px 5px;
   border-radius: 8px;
 }
 
-.info-card--building .info-stat-label,
+.info-card--building .info-stat-label, .info-card--tile .info-stat-label,
 .info-card--follower .info-stat-label {
   font-size: 8px;
   letter-spacing: 0.08em;
 }
 
-.info-card--building .info-stat-value,
+.info-card--building .info-stat-value, .info-card--tile .info-stat-value,
 .info-card--follower .info-stat-value {
   margin-top: 1px;
   font-size: 11px;
 }
 
-.info-card--building .upgrade-btn {
+.info-card--building .upgrade-btn,
+.info-card--tile .upgrade-btn {
   margin-top: 7px;
   padding: 7px 8px;
   border-radius: 10px;
   font-size: 11px;
+}
+
+.info-card.is-empty {
+  width: 236px;
+  padding: 9px 12px 10px;
+  border-radius: 17px;
+}
+
+.info-card.is-empty .info-head {
+  margin-bottom: 6px;
+}
+
+.info-card.is-empty .info-eyebrow {
+  font-size: 8px;
+  letter-spacing: 0.16em;
+}
+
+.info-card.is-empty .info-empty {
+  gap: 9px;
+}
+
+.info-card.is-empty .info-empty-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.info-card.is-empty .info-empty-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.info-card.is-empty .info-empty strong {
+  font-size: 12.5px;
+}
+
+.info-card.is-empty .info-empty div > span {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .hint-pill {
@@ -1609,7 +1650,7 @@ noscript {
     border-radius: 9px;
   }
 
-  .info-card.info-card--building,
+  .info-card.info-card--building, .info-card.info-card--tile,
   .info-card.info-card--follower {
     right: calc(10px + env(safe-area-inset-right, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
@@ -1618,17 +1659,17 @@ noscript {
     border-radius: 15px;
   }
 
-  .info-card--building .info-head,
+  .info-card--building .info-head, .info-card--tile .info-head,
   .info-card--follower .info-head {
     margin-bottom: 5px;
   }
 
-  .info-card--building .info-title,
+  .info-card--building .info-title, .info-card--tile .info-title,
   .info-card--follower .info-title {
     font-size: 14.5px;
   }
 
-  .info-card--building .info-desc,
+  .info-card--building .info-desc, .info-card--tile .info-desc,
   .info-card--follower .info-desc {
     margin-top: 5px;
     font-size: 10px;
@@ -1636,26 +1677,26 @@ noscript {
     -webkit-line-clamp: 2;
   }
 
-  .info-card--building .info-stats,
+  .info-card--building .info-stats, .info-card--tile .info-stats,
   .info-card--follower .info-stats {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     margin-top: 6px;
   }
 
-  .info-card--building .info-stat,
+  .info-card--building .info-stat, .info-card--tile .info-stat,
   .info-card--follower .info-stat {
     padding: 4px 6px 5px;
     border-radius: 8px;
   }
 
-  .info-card--building .info-stat-label,
+  .info-card--building .info-stat-label, .info-card--tile .info-stat-label,
   .info-card--follower .info-stat-label {
     font-size: 7.5px;
     letter-spacing: 0.04em;
   }
 
-  .info-card--building .info-stat-value,
+  .info-card--building .info-stat-value, .info-card--tile .info-stat-value,
   .info-card--follower .info-stat-value {
     font-size: 10px;
   }
@@ -1994,18 +2035,18 @@ noscript {
     font-size: 11px;
   }
 
-  .info-card.info-card--building,
+  .info-card.info-card--building, .info-card.info-card--tile,
   .info-card.info-card--follower {
     width: 228px;
     padding: 8px 10px 9px;
   }
 
-  .info-card--building .info-desc,
+  .info-card--building .info-desc, .info-card--tile .info-desc,
   .info-card--follower .info-desc {
     display: none;
   }
 
-  .info-card--building .info-stats,
+  .info-card--building .info-stats, .info-card--tile .info-stats,
   .info-card--follower .info-stats {
     gap: 4px;
     margin-top: 6px;
