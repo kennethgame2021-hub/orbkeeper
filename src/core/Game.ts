@@ -21,6 +21,7 @@ import {
   STATE_LABELS,
   WISH_LABELS,
 } from '../entities/followers';
+import type { Follower } from '../entities/followers';
 import { POWER_DEFS } from '../powers/powers';
 import type { PowerType } from '../powers/powers';
 import type { SunReward } from '../powers/rewards';
@@ -73,6 +74,13 @@ export class Game {
   private hover: InfoSource | null = null;
   private hoverKey = '';
   private preview: ToolPreview | null = null;
+  private dragState: {
+    followerId: number;
+    startX: number;
+    startY: number;
+    pointerType: string;
+    moved: boolean;
+  } | null = null;
   private currentInfoSource: InfoSource | null = null;
   private debugVisible = false;
   private uiTimer = 0;
@@ -153,6 +161,9 @@ export class Game {
       onHover: this.handleHover,
       onHoverEnd: this.handleHoverEnd,
       onTap: this.handleTap,
+      onGrabStart: this.handleGrabStart,
+      onGrabMove: this.handleGrabMove,
+      onGrabEnd: this.handleGrabEnd,
     });
     this.loop = new GameLoop(this.frame);
 
@@ -613,6 +624,134 @@ export class Game {
     this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
   };
 
+  private handleGrabStart = (clientX: number, clientY: number, pointerType: string): boolean => {
+    if (this.activeTool.kind !== 'move' || this.trayOpen) {
+      return false;
+    }
+    const local = this.clientToLocal(clientX, clientY);
+    const follower = this.followerAtLocal(local.x, local.y);
+    if (!follower) {
+      return false;
+    }
+    this.dragState = {
+      followerId: follower.id,
+      startX: local.x,
+      startY: local.y,
+      pointerType,
+      moved: false,
+    };
+    this.hoverKey = '';
+    this.hover = null;
+    return true;
+  };
+
+  private handleGrabMove = (clientX: number, clientY: number): void => {
+    const drag = this.dragState;
+    if (!drag) {
+      return;
+    }
+    const local = this.clientToLocal(clientX, clientY);
+    if (!drag.moved) {
+      const threshold = drag.pointerType === 'touch' ? 8 : 4;
+      if (Math.hypot(local.x - drag.startX, local.y - drag.startY) <= threshold) {
+        return;
+      }
+      drag.moved = true;
+      if (!this.simulation.followers.beginDrag(drag.followerId)) {
+        this.dragState = null;
+        return;
+      }
+      this.selection = { kind: 'follower', followerId: drag.followerId };
+      this.currentInfoSource = {
+        kind: 'follower',
+        followerId: drag.followerId,
+        mode: 'selected',
+      };
+      this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+      this.audio.play('select');
+      this.canvas.classList.add('is-grabbing-follower');
+    }
+
+    const follower = this.simulation.state.followers.find(
+      (item) => item.id === drag.followerId,
+    );
+    if (!follower || !follower.held) {
+      return;
+    }
+    const angle = this.view.screenToAngle(local.x);
+    const ground = this.view.surfacePoint(angle, this.simulation.world.heightAtAngle(angle));
+    const lift = Math.max(0, Math.min(96, (ground.y - local.y) / this.view.zoom));
+    follower.angle = wrapPositive(angle);
+    follower.heldLift = lift;
+  };
+
+  private handleGrabEnd = (clientX: number, clientY: number, cancelled: boolean): void => {
+    const drag = this.dragState;
+    this.dragState = null;
+    this.canvas.classList.remove('is-grabbing-follower');
+    if (!drag) {
+      return;
+    }
+
+    if (!drag.moved) {
+      this.selection = { kind: 'follower', followerId: drag.followerId };
+      this.currentInfoSource = {
+        kind: 'follower',
+        followerId: drag.followerId,
+        mode: 'selected',
+      };
+      this.hoverKey = '';
+      this.hover = null;
+      this.audio.play('select');
+      this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+      return;
+    }
+
+    const local = this.clientToLocal(clientX, clientY);
+    const current = this.simulation.state.followers.find(
+      (item) => item.id === drag.followerId,
+    );
+    const angle = cancelled
+      ? (current?.angle ?? 0)
+      : this.view.screenToAngle(local.x);
+    const result = this.simulation.followers.dropFollower(drag.followerId, angle);
+    this.audio.play('ui');
+    if (!cancelled) {
+      if (result.assignment === 'work') {
+        this.hud.toast(`${result.followerName} 被指派到${result.buildingName}工作`, 'good');
+      } else if (result.assignment === 'worship') {
+        this.hud.toast(`${result.followerName} 前往神壇崇拜`, 'good');
+      } else if (result.assignment === 'rest') {
+        this.hud.toast(`${result.followerName} 到${result.buildingName}休息`, 'info');
+      }
+    }
+    this.selection = { kind: 'follower', followerId: drag.followerId };
+    this.currentInfoSource = {
+      kind: 'follower',
+      followerId: drag.followerId,
+      mode: 'selected',
+    };
+    this.hoverKey = '';
+    this.hover = null;
+    this.refreshHud(true);
+  };
+
+  private followerAtLocal(localX: number, localY: number): Follower | null {
+    const sim = this.simulation;
+    const zoom = this.view.zoom;
+    for (let index = sim.state.followers.length - 1; index >= 0; index -= 1) {
+      const follower = sim.state.followers[index];
+      const altitude =
+        sim.world.heightAtAngle(follower.angle) + 20 + (follower.held ? follower.heldLift : 0);
+      const t = this.view.localTransform(follower.angle, altitude);
+      const radius = Math.max(18, 25 * zoom);
+      if (Math.hypot(localX - t.x, localY - t.y) <= radius) {
+        return follower;
+      }
+    }
+    return null;
+  }
+
   private restoreInfoView(): void {
     this.hover = null;
     this.hoverKey = '';
@@ -663,14 +802,9 @@ export class Game {
     const sim = this.simulation;
     const zoom = this.view.zoom;
 
-    for (let index = sim.state.followers.length - 1; index >= 0; index -= 1) {
-      const follower = sim.state.followers[index];
-      const altitude = sim.world.heightAtAngle(follower.angle) + 20;
-      const t = this.view.localTransform(follower.angle, altitude);
-      const radius = Math.max(18, 25 * zoom);
-      if (Math.hypot(localX - t.x, localY - t.y) <= radius) {
-        return { kind: 'follower', followerId: follower.id, mode: 'hover' };
-      }
+    const follower = this.followerAtLocal(localX, localY);
+    if (follower) {
+      return { kind: 'follower', followerId: follower.id, mode: 'hover' };
     }
 
     for (const building of sim.state.buildings) {
@@ -822,10 +956,13 @@ export class Game {
       : follower.wishCooldown > 0
         ? `等待中（${Math.ceil(follower.wishCooldown)} 秒）`
         : '無';
-    const stateLabel = STATE_LABELS[follower.state];
+    const stateLabel = follower.held ? '被抓著' : STATE_LABELS[follower.state];
     const moving = !follower.arrived && follower.targetAngle !== null ? '（移動中）' : '';
     let description = '在星球上生活，會自動找工作、崇拜與散步。';
-    if (follower.blessedTimer > 0) {
+    if (follower.held) {
+      description =
+        '被你抓在半空中！放到農田或果園會指派工作，放到神壇會去崇拜，放到民居會休息。';
+    } else if (follower.blessedTimer > 0) {
       description = '沐浴在祝福中，工作速度提升，散發著金色光芒。';
     } else if (follower.state === FollowerState.Flee) {
       description = '被閃電嚇到了，正逃向安全的地方！';
@@ -932,6 +1069,8 @@ export class Game {
   }
 
   private resetInteractionState(): void {
+    this.dragState = null;
+    this.canvas.classList.remove('is-grabbing-follower');
     this.activeTool = { kind: 'move' };
     this.trayOpen = false;
     this.selection = null;

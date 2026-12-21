@@ -17,6 +17,12 @@ const ARRIVE_EPSILON = 0.006;
 const WISH_TYPES: WishType[] = ['rain', 'sunlight', 'bless'];
 const WISH_REWARD = 6;
 
+export interface DropResult {
+  assignment: 'work' | 'worship' | 'rest' | null;
+  buildingName: string;
+  followerName: string;
+}
+
 export class FollowerSystem {
   private delightCooldown = 0;
 
@@ -25,8 +31,107 @@ export class FollowerSystem {
   update(dt: number): void {
     this.delightCooldown = Math.max(0, this.delightCooldown - dt);
     for (const follower of this.ctx.state.followers) {
+      if (follower.held) {
+        continue;
+      }
       this.updateFollower(follower, dt);
     }
+  }
+
+  beginDrag(followerId: number): boolean {
+    const follower = this.ctx.state.followers.find((item) => item.id === followerId);
+    if (!follower) {
+      return false;
+    }
+    follower.held = true;
+    follower.heldLift = 0;
+    follower.sunJoy = 0;
+    follower.state = FollowerState.Idle;
+    follower.stateTimer = 0.5;
+    follower.stateTime = 0;
+    follower.arrived = true;
+    follower.targetAngle = null;
+    follower.pathDir = 0;
+    return true;
+  }
+
+  dropFollower(followerId: number, angle: number): DropResult {
+    const follower = this.ctx.state.followers.find((item) => item.id === followerId);
+    const result: DropResult = {
+      assignment: null,
+      buildingName: '',
+      followerName: follower?.name ?? '',
+    };
+    if (!follower) {
+      return result;
+    }
+
+    follower.held = false;
+    follower.heldLift = 0;
+    follower.sunJoy = 0;
+    follower.jobId = null;
+    const snapped = this.ctx.world.nearestWalkable(angle, 4) ?? wrapPositive(angle);
+    follower.angle = snapped;
+    follower.facing = 1;
+    follower.state = FollowerState.Idle;
+    follower.stateTimer = 2.2 + this.ctx.random() * 1.8;
+    follower.stateTime = 0;
+    follower.arrived = true;
+    follower.targetAngle = null;
+    follower.pathDir = 0;
+
+    const tile = this.ctx.world.getTileAtAngle(snapped);
+    const building = tile.buildingId !== null ? this.ctx.buildings.getById(tile.buildingId) : null;
+    if (building) {
+      const def = BUILDING_DEFS[building.type];
+      result.buildingName = def.name;
+      if (building.type === 'farm' || building.type === 'orchard') {
+        const slots = levelValue(def.workerSlots, building.level, 1);
+        const assigned = this.ctx.state.followers.filter(
+          (other) => other.id !== follower.id && other.jobId === building.id,
+        ).length;
+        if (assigned < slots) {
+          follower.jobId = building.id;
+          this.startWork(follower, building);
+          result.assignment = 'work';
+        }
+      } else if (building.type === 'altar') {
+        const slots = levelValue(def.worshipSlots, building.level, 2);
+        const heading = this.ctx.state.followers.filter(
+          (other) => other.id !== follower.id && other.state === FollowerState.Worship,
+        ).length;
+        if (heading < slots) {
+          this.startWorship(follower, building);
+          result.assignment = 'worship';
+        }
+      } else if (building.type === 'house') {
+        this.startRest(follower);
+        result.assignment = 'rest';
+      }
+    }
+
+    const point = this.ctx.view.surfacePoint(
+      snapped,
+      this.ctx.world.heightAtAngle(snapped) + 12,
+    );
+    this.ctx.particles.addRing(
+      point.x,
+      point.y,
+      'rgba(255,236,190,0.85)',
+      Math.max(20, 28 * this.ctx.view.zoom),
+      3,
+      0.55,
+    );
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 8,
+      colors: ['#fff1c2', '#ffd27a', '#b9ead9'],
+      speed: [25, 70],
+      size: [3, 5],
+      life: [0.35, 0.7],
+      gravity: 60,
+      kind: 'star',
+    });
+    return result;
   }
 
   spawn(angle: number, options: FollowerSpawnOptions = {}): Follower {

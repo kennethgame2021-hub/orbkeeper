@@ -35,6 +35,8 @@ export interface Follower {
   wishCooldown: number;
   blessedTimer: number;
   sunJoy: number;
+  held: boolean;
+  heldLift: number;
   outfit: number;
   skin: number;
   speed: number;
@@ -124,6 +126,8 @@ export function createFollower(id: number, angle: number, options: FollowerSpawn
     wishCooldown: options.wishCooldown ?? 0,
     blessedTimer: 0,
     sunJoy: 0,
+    held: false,
+    heldLift: 0,
     outfit: id % OUTFIT_COLORS.length,
     skin: (id * 3) % SKIN_TONES.length,
     speed: 0.095 + ((id * 13) % 7) * 0.0015,

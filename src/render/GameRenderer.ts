@@ -959,13 +959,43 @@ export class GameRenderer {
       const selected =
         (state.selection?.kind === 'follower' && state.selection.followerId === follower.id) ||
         (state.hover?.kind === 'follower' && state.hover.followerId === follower.id);
-      const altitude = sim.world.heightAtAngle(follower.angle);
-      const t = this.view.localTransform(follower.angle, altitude);
-      if (t.x < -90 || t.x > this.width + 90) {
+      const groundAltitude = sim.world.heightAtAngle(follower.angle);
+      const groundT = this.view.localTransform(follower.angle, groundAltitude);
+      if (groundT.x < -90 || groundT.x > this.width + 90) {
         continue;
       }
       const zoom = this.view.zoom;
 
+      if (follower.held) {
+        ctx.save();
+        ctx.translate(groundT.x, groundT.y);
+        ctx.rotate(groundT.rotation);
+        ctx.scale(zoom, zoom);
+        const shadowScale = Math.max(0.55, 1 - follower.heldLift / 180);
+        ctx.fillStyle = 'rgba(20, 42, 36, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0.8, 12 * shadowScale, 4 * shadowScale, 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+
+        const lifted = this.view.localTransform(
+          follower.angle,
+          groundAltitude + 22 + follower.heldLift,
+        );
+        ctx.save();
+        ctx.translate(lifted.x, lifted.y);
+        ctx.rotate(lifted.rotation + Math.sin(time * 7 + follower.seed * 9) * 0.07);
+        ctx.scale(zoom, zoom);
+        ctx.save();
+        ctx.scale(follower.facing >= 0 ? 1 : -1, 1);
+        drawFollowerBody(ctx, follower, time, false);
+        ctx.restore();
+        drawFollowerOverlays(ctx, follower, time);
+        ctx.restore();
+        continue;
+      }
+
+      const t = groundT;
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.rotation);
@@ -1941,34 +1971,49 @@ function drawStatusBubble(
   ctx.restore();
 }
 
-function drawFollowerBody(ctx: CanvasRenderingContext2D, follower: Follower, time: number): void {
+function drawFollowerBody(
+  ctx: CanvasRenderingContext2D,
+  follower: Follower,
+  time: number,
+  drawShadow = true,
+): void {
   const outfit = OUTFIT_COLORS[follower.outfit] ?? '#e8785a';
   const skin = SKIN_TONES[follower.skin] ?? '#ffe0c2';
   const state = follower.state;
+  const held = follower.held;
   const basking =
+    !held &&
     follower.sunJoy > 0.05 &&
     follower.arrived &&
     (state === FollowerState.Cheer || state === FollowerState.Idle);
-  const moving = !follower.arrived && follower.targetAngle !== null;
+  const moving = !held && !follower.arrived && follower.targetAngle !== null;
   const walkPhase = follower.stateTime * (state === FollowerState.Flee ? 16 : 9);
   const hop =
-    state === FollowerState.Cheer && follower.arrived && !basking
+    state === FollowerState.Cheer && follower.arrived && !basking && !held
       ? Math.abs(Math.sin(follower.stateTime * 9)) * 6
       : 0;
-  const bob = basking
-    ? Math.sin(time * 1.8 + follower.seed * 6) * 0.9
+  const bob = held
+    ? Math.sin(time * 9 + follower.seed * 8) * 1.2
+    : basking
+      ? Math.sin(time * 1.8 + follower.seed * 6) * 0.9
+      : moving
+        ? Math.abs(Math.sin(walkPhase)) * 1.8
+        : Math.sin(time * 2 + follower.seed * 8) * 0.6;
+  const restOffset = !held && state === FollowerState.Rest && follower.arrived ? 4 : 0;
+  const step = held
+    ? Math.sin(time * 11 + follower.seed * 7) * 3
     : moving
-      ? Math.abs(Math.sin(walkPhase)) * 1.8
-      : Math.sin(time * 2 + follower.seed * 8) * 0.6;
-  const restOffset = state === FollowerState.Rest && follower.arrived ? 4 : 0;
-  const step = moving ? Math.sin(walkPhase) * 3.2 : 0;
+      ? Math.sin(walkPhase) * 3.2
+      : 0;
 
-  ctx.fillStyle = 'rgba(20, 42, 36, 0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0.8, 12, 4, 0, 0, TAU);
-  ctx.fill();
+  if (drawShadow) {
+    ctx.fillStyle = 'rgba(20, 42, 36, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0.8, 12, 4, 0, 0, TAU);
+    ctx.fill();
+  }
 
-  if (follower.blessedTimer > 0 || basking) {
+  if (!held && (follower.blessedTimer > 0 || basking)) {
     const glow = ctx.createRadialGradient(0, -18 - hop, 3, 0, -18 - hop, basking ? 30 : 26);
     glow.addColorStop(
       0,
@@ -1983,17 +2028,37 @@ function drawFollowerBody(ctx: CanvasRenderingContext2D, follower: Follower, tim
 
   ctx.save();
   ctx.translate(0, -bob - hop + restOffset);
-  if (basking) {
+  if (held) {
+    ctx.rotate(Math.sin(time * 7 + follower.seed * 6) * 0.05);
+  } else if (basking) {
     ctx.rotate(-0.09 + Math.sin(time * 1.6 + follower.seed * 6) * 0.035);
   } else if (state === FollowerState.Flee) {
     ctx.rotate(-0.16);
   }
 
-  ctx.fillStyle = '#6b4a35';
-  ctx.beginPath();
-  ctx.ellipse(-5 + step * 0.5, -1.4, 3.4, 2.4, 0, 0, TAU);
-  ctx.ellipse(5 - step * 0.5, -1.4, 3.4, 2.4, 0, 0, TAU);
-  ctx.fill();
+  if (held) {
+    const kick = Math.sin(time * 11 + follower.seed * 7) * 2.2;
+    ctx.strokeStyle = '#6b4a35';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -5);
+    ctx.lineTo(-5.5 - kick * 0.4, 3 + kick);
+    ctx.moveTo(4.5, -5);
+    ctx.lineTo(5.5 + kick * 0.4, 3 - kick);
+    ctx.stroke();
+    ctx.fillStyle = '#6b4a35';
+    ctx.beginPath();
+    ctx.ellipse(-6 - kick * 0.4, 4.5 + kick, 3.2, 2.2, -0.2, 0, TAU);
+    ctx.ellipse(6 + kick * 0.4, 4.5 - kick, 3.2, 2.2, 0.2, 0, TAU);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#6b4a35';
+    ctx.beginPath();
+    ctx.ellipse(-5 + step * 0.5, -1.4, 3.4, 2.4, 0, 0, TAU);
+    ctx.ellipse(5 - step * 0.5, -1.4, 3.4, 2.4, 0, 0, TAU);
+    ctx.fill();
+  }
 
   const bodyGradient = ctx.createLinearGradient(0, -24, 0, -2);
   bodyGradient.addColorStop(0, shade(outfit, 1.08));
@@ -2016,7 +2081,20 @@ function drawFollowerBody(ctx: CanvasRenderingContext2D, follower: Follower, tim
   ctx.strokeStyle = shade(outfit, 0.8);
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
-  if (basking) {
+  if (held) {
+    const wave = Math.sin(time * 10 + follower.seed * 8) * 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-7, -17);
+    ctx.quadraticCurveTo(-13, -20, -17, -17 - wave);
+    ctx.moveTo(7, -17);
+    ctx.quadraticCurveTo(13, -20, 17, -17 + wave);
+    ctx.stroke();
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(-17.5, -17 - wave, 2.3, 0, TAU);
+    ctx.arc(17.5, -17 + wave, 2.3, 0, TAU);
+    ctx.fill();
+  } else if (basking) {
     const sway = Math.sin(time * 2.1 + follower.seed * 7) * 2.2;
     ctx.beginPath();
     ctx.moveTo(-7, -17);
@@ -2108,56 +2186,82 @@ function drawFollowerBody(ctx: CanvasRenderingContext2D, follower: Follower, tim
   ctx.ellipse(-2.4, -46, 3.1, 1.9, 0.55, 0, TAU);
   ctx.fill();
 
-  if (basking) {
-    ctx.strokeStyle = '#243b3a';
-    ctx.lineWidth = 1.4;
-    ctx.lineCap = 'round';
+  if (held) {
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(-4.8, -31.2);
-    ctx.quadraticCurveTo(-3.2, -33.4, -1.6, -31.2);
-    ctx.moveTo(1.6, -31.2);
-    ctx.quadraticCurveTo(3.2, -33.4, 4.8, -31.2);
-    ctx.stroke();
-  } else {
+    ctx.arc(-3.2, -31.5, 2.6, 0, TAU);
+    ctx.arc(3, -31.5, 2.6, 0, TAU);
+    ctx.fill();
     ctx.fillStyle = '#243b3a';
     ctx.beginPath();
-    ctx.arc(-3.2, -31.5, 1.3, 0, TAU);
-    ctx.arc(3, -31.5, 1.3, 0, TAU);
+    ctx.arc(-3, -31.3, 1.4, 0, TAU);
+    ctx.arc(3.2, -31.3, 1.4, 0, TAU);
     ctx.fill();
-  }
-  ctx.fillStyle = basking ? 'rgba(238, 124, 97, 0.62)' : 'rgba(238, 124, 97, 0.42)';
-  ctx.beginPath();
-  ctx.arc(-6, -28.4, basking ? 2.2 : 1.8, 0, TAU);
-  ctx.arc(5.8, -28.4, basking ? 2.2 : 1.8, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = '#7c4a3a';
-  ctx.lineWidth = basking ? 1.5 : 1.2;
-  ctx.beginPath();
-  if (basking) {
-    ctx.arc(0, -28.6, 3.3, 0.18, Math.PI - 0.18);
+    ctx.fillStyle = 'rgba(238, 124, 97, 0.5)';
+    ctx.beginPath();
+    ctx.arc(-6, -28.4, 2, 0, TAU);
+    ctx.arc(5.8, -28.4, 2, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#7c4a3a';
+    ctx.beginPath();
+    ctx.ellipse(0, -27.4, 2.1, 2.7, 0, 0, TAU);
+    ctx.fill();
   } else {
-    ctx.arc(0, -28.6, 2.6, 0.25, Math.PI - 0.25);
+    if (basking) {
+      ctx.strokeStyle = '#243b3a';
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -31.2);
+      ctx.quadraticCurveTo(-3.2, -33.4, -1.6, -31.2);
+      ctx.moveTo(1.6, -31.2);
+      ctx.quadraticCurveTo(3.2, -33.4, 4.8, -31.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#243b3a';
+      ctx.beginPath();
+      ctx.arc(-3.2, -31.5, 1.3, 0, TAU);
+      ctx.arc(3, -31.5, 1.3, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = basking ? 'rgba(238, 124, 97, 0.62)' : 'rgba(238, 124, 97, 0.42)';
+    ctx.beginPath();
+    ctx.arc(-6, -28.4, basking ? 2.2 : 1.8, 0, TAU);
+    ctx.arc(5.8, -28.4, basking ? 2.2 : 1.8, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#7c4a3a';
+    ctx.lineWidth = basking ? 1.5 : 1.2;
+    ctx.beginPath();
+    if (basking) {
+      ctx.arc(0, -28.6, 3.3, 0.18, Math.PI - 0.18);
+    } else {
+      ctx.arc(0, -28.6, 2.6, 0.25, Math.PI - 0.25);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   ctx.restore();
 }
 
 function drawFollowerOverlays(ctx: CanvasRenderingContext2D, follower: Follower, time: number): void {
+  const held = follower.held;
   const basking =
+    !held &&
     follower.sunJoy > 0.05 &&
     follower.arrived &&
     (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
-  const moving = !follower.arrived && follower.targetAngle !== null;
+  const moving = !held && !follower.arrived && follower.targetAngle !== null;
   const hop =
-    follower.state === FollowerState.Cheer && follower.arrived && !basking
+    follower.state === FollowerState.Cheer && follower.arrived && !basking && !held
       ? Math.abs(Math.sin(follower.stateTime * 9)) * 6
       : 0;
-  const bob = basking
-    ? Math.sin(time * 1.8 + follower.seed * 6) * 0.9
-    : moving
-      ? Math.abs(Math.sin(follower.stateTime * 9)) * 1.8
-      : Math.sin(time * 2 + follower.seed * 8) * 0.6;
+  const bob = held
+    ? Math.sin(time * 9 + follower.seed * 8) * 1.2
+    : basking
+      ? Math.sin(time * 1.8 + follower.seed * 6) * 0.9
+      : moving
+        ? Math.abs(Math.sin(follower.stateTime * 9)) * 1.8
+        : Math.sin(time * 2 + follower.seed * 8) * 0.6;
 
   if (follower.wish) {
     const pulse = 1 + Math.sin(time * 3.2 + follower.id) * 0.055;
@@ -2187,6 +2291,21 @@ function drawFollowerOverlays(ctx: CanvasRenderingContext2D, follower: Follower,
       drawSparkle(ctx, 0, 0, 8, color);
     }
     ctx.restore();
+  }
+
+  if (held) {
+    const y = -47 - Math.sin(time * 9 + follower.seed * 5) * 2;
+    ctx.fillStyle = '#ee7c61';
+    ctx.beginPath();
+    ctx.arc(15, y, 6.5, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fffaf0';
+    ctx.font = '700 10px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 15, y + 0.5);
+    drawSparkle(ctx, -16, y + 3, 3.6, 'rgba(255, 224, 138, 0.95)');
+    return;
   }
 
   if (basking) {

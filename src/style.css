@@ -76,7 +76,8 @@ button {
   -webkit-user-drag: none;
 }
 
-#scene.is-dragging {
+#scene.is-dragging,
+#scene.is-grabbing-follower {
   cursor: grabbing;
 }
 

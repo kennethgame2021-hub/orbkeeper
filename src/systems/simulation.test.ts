@@ -230,6 +230,40 @@ describe('simulation: followers and buildings economy', () => {
     expect(sim.buildings.upgrade(altar.id).ok).toBe(false);
   });
 
+  it('supports dragging followers: held followers pause, drops assign work, worship or rest', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(200);
+    const farm = sim.buildings.place('farm', 79).building;
+    expect(farm).toBeDefined();
+    const house = sim.buildings.place('house', 1).building;
+    expect(house).toBeDefined();
+
+    const [worker, worshipper, rester] = sim.state.followers;
+    expect(sim.followers.beginDrag(worker.id)).toBe(true);
+    expect(worker.held).toBe(true);
+    const heldAngle = worker.angle;
+    advance(sim, 1.2);
+    expect(worker.angle).toBe(heldAngle);
+
+    const workDrop = sim.followers.dropFollower(worker.id, tileCenterAngle(79));
+    expect(workDrop.assignment).toBe('work');
+    expect(workDrop.buildingName).toBe('農田');
+    expect(worker.held).toBe(false);
+    expect(worker.jobId).toBe(farm?.id);
+    expect(worker.state).toBe(FollowerState.Work);
+
+    sim.followers.beginDrag(worshipper.id);
+    const worshipDrop = sim.followers.dropFollower(worshipper.id, tileCenterAngle(0));
+    expect(worshipDrop.assignment).toBe('worship');
+    expect(worshipper.state).toBe(FollowerState.Worship);
+    expect(worshipper.jobId).toBeNull();
+
+    sim.followers.beginDrag(rester.id);
+    const restDrop = sim.followers.dropFollower(rester.id, tileCenterAngle(1));
+    expect(restDrop.assignment).toBe('rest');
+    expect(rester.state).toBe(FollowerState.Rest);
+  });
+
   it('cannot build on water, rock or occupied tiles, or without enough faith', () => {
     const { sim } = createSim();
     const water = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Water);

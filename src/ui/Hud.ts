@@ -592,9 +592,9 @@ export class Hud {
         text = `${def.name}：點擊或拖曳星球施放（消耗 ${def.cost} 魔力）· 完成信徒願望可獲得信仰`;
       }
     } else if (coarse) {
-      text = '單指拖曳環繞星球 · 雙指縮放 · 輕觸地塊、信徒或建築';
+      text = '單指拖曳星球 · 拖曳信徒搬移或指派 · 雙指縮放';
     } else {
-      text = '拖曳環繞星球 · 滾輪縮放 · 點擊地塊、信徒或建築';
+      text = '拖曳星球 · 拖曳信徒搬移或指派 · 滾輪縮放';
     }
     this.hint.innerHTML = `<span class="hint-dot" aria-hidden="true"></span><span>${text}</span>`;
   }

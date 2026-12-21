@@ -60,6 +60,21 @@ describe('save serialization', () => {
     expect(parsed.followers[0].jobId).toBeNull();
     expect(parsed.followers[1].energy).toBe(100);
     expect(parsed.followers[1].angle).toBeGreaterThan(0);
+    expect(parsed.followers[1].held).toBe(false);
+    expect(parsed.followers[1].heldLift).toBe(0);
+  });
+
+  it('clears a held follower when loading a save', () => {
+    const state = createInitialState(20261221);
+    const save = createSaveData(state, { angle: 0, zoomFactor: 1 });
+    const tampered = JSON.parse(JSON.stringify(save)) as {
+      followers: Array<Record<string, unknown>>;
+    };
+    tampered.followers[0].held = true;
+    tampered.followers[0].heldLift = 48;
+    const parsed = parseSaveData(tampered);
+    expect(parsed.followers[0].held).toBe(false);
+    expect(parsed.followers[0].heldLift).toBe(0);
   });
 
   it('rejects invalid JSON, unsupported versions and incomplete worlds', () => {

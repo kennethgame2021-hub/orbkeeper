@@ -175,6 +175,8 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
     wishCooldown: bounded(raw.wishCooldown, 0, 0, 120),
     blessedTimer: bounded(raw.blessedTimer, 0, 0, 60),
     sunJoy: bounded(raw.sunJoy, 0, 0, 10),
+    held: false,
+    heldLift: 0,
     outfit: clamp(integer(raw.outfit, 0), 0, OUTFIT_COLORS.length - 1),
     skin: clamp(integer(raw.skin, 0), 0, SKIN_TONES.length - 1),
     speed: bounded(raw.speed, 0.085, 0.03, 0.3),

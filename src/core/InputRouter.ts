@@ -19,9 +19,12 @@ export interface InputCallbacks {
   onHover(clientX: number, clientY: number, pointerType: string): void;
   onHoverEnd(): void;
   onTap(clientX: number, clientY: number, pointerType: string): void;
+  onGrabStart?(clientX: number, clientY: number, pointerType: string): boolean;
+  onGrabMove?(clientX: number, clientY: number): void;
+  onGrabEnd?(clientX: number, clientY: number, cancelled: boolean): void;
 }
 
-type Gesture = 'idle' | 'pending' | 'pan' | 'pinch' | 'tool' | 'absorb';
+type Gesture = 'idle' | 'pending' | 'pan' | 'pinch' | 'tool' | 'grab' | 'absorb';
 
 interface PointerTrack {
   id: number;
@@ -39,6 +42,7 @@ export class InputRouter {
   private gesture: Gesture = 'idle';
   private navPointerId: number | null = null;
   private toolPointerId: number | null = null;
+  private grabPointerId: number | null = null;
   private pinchIds: number[] = [];
   private lastPanMoveAt = 0;
   private toolHandler: SurfaceToolHandler | null = null;
@@ -122,6 +126,16 @@ export class InputRouter {
         this.callbacks.onHoverEnd();
         this.toolHandler.onStart(this.makeSurfacePointer(track, event));
       } else if (this.pointers.size === 1) {
+        if (
+          this.callbacks.onGrabStart &&
+          this.callbacks.onGrabStart(event.clientX, event.clientY, track.pointerType)
+        ) {
+          this.gesture = 'grab';
+          this.grabPointerId = event.pointerId;
+          this.callbacks.onHoverEnd();
+          this.canvas.classList.add('is-dragging');
+          return;
+        }
         this.gesture = 'pending';
         this.navPointerId = event.pointerId;
         if (track.pointerType !== 'touch') {
@@ -133,7 +147,10 @@ export class InputRouter {
       return;
     }
 
-    if (this.gesture === 'pending' || this.gesture === 'pan') {
+    if (this.gesture === 'pending' || this.gesture === 'pan' || this.gesture === 'grab') {
+      if (this.gesture === 'grab') {
+        this.cancelGrab();
+      }
       if (this.navPointerId !== null) {
         this.view.endPan(false);
       }
@@ -192,6 +209,12 @@ export class InputRouter {
       return;
     }
 
+    if (this.gesture === 'grab' && track.id === this.grabPointerId) {
+      event.preventDefault();
+      this.callbacks.onGrabMove?.(event.clientX, event.clientY);
+      return;
+    }
+
     if (this.gesture === 'tool' && track.id === this.toolPointerId && this.toolHandler) {
       event.preventDefault();
       this.toolHandler.onMove(this.makeSurfacePointer(track, event));
@@ -220,6 +243,14 @@ export class InputRouter {
       this.toolPointerId = null;
       this.gesture = this.pointers.size === 0 ? 'idle' : 'absorb';
       handler?.onEnd(this.makeSurfacePointer(track, event));
+      return;
+    }
+
+    if (this.gesture === 'grab' && track.id === this.grabPointerId) {
+      this.grabPointerId = null;
+      this.gesture = this.pointers.size === 0 ? 'idle' : 'absorb';
+      this.canvas.classList.remove('is-dragging');
+      this.callbacks.onGrabEnd?.(event.clientX, event.clientY, false);
       return;
     }
 
@@ -329,7 +360,20 @@ export class InputRouter {
     return Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY);
   }
 
+  private cancelGrab(): void {
+    if (this.gesture !== 'grab' || this.grabPointerId === null) {
+      return;
+    }
+    const track = this.pointers.get(this.grabPointerId);
+    this.grabPointerId = null;
+    this.canvas.classList.remove('is-dragging');
+    this.callbacks.onGrabEnd?.(track?.lastX ?? 0, track?.lastY ?? 0, true);
+  }
+
   private cancelAll(): void {
+    if (this.gesture === 'grab') {
+      this.cancelGrab();
+    }
     if (this.gesture === 'tool' && this.toolHandler) {
       this.toolHandler.onCancel();
     }
@@ -346,6 +390,7 @@ export class InputRouter {
     this.pinchIds = [];
     this.navPointerId = null;
     this.toolPointerId = null;
+    this.grabPointerId = null;
     this.gesture = 'idle';
     this.canvas.classList.remove('is-dragging');
   }
