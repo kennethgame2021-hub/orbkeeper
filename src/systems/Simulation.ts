@@ -200,7 +200,7 @@ export class Simulation implements SimulationContext {
       this.rewards.shift();
     }
     const angle = wrapPositive(follower.angle + (Math.random() * 2 - 1) * 0.022);
-    const altitude = this.world.heightAtAngle(follower.angle) + 88 + Math.random() * 16;
+    const altitude = this.world.heightAtAngle(follower.angle) + 112 + Math.random() * 16;
     const reward: SunReward = {
       id: this.state.nextId++,
       angle,

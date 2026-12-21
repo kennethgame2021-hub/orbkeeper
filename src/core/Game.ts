@@ -742,9 +742,9 @@ export class Game {
     for (let index = sim.state.followers.length - 1; index >= 0; index -= 1) {
       const follower = sim.state.followers[index];
       const altitude =
-        sim.world.heightAtAngle(follower.angle) + 20 + (follower.held ? follower.heldLift : 0);
+        sim.world.heightAtAngle(follower.angle) + 26 + (follower.held ? follower.heldLift : 0);
       const t = this.view.localTransform(follower.angle, altitude);
-      const radius = Math.max(18, 25 * zoom);
+      const radius = Math.max(20, 28 * zoom);
       if (Math.hypot(localX - t.x, localY - t.y) <= radius) {
         return follower;
       }

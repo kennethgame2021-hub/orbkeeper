@@ -30,6 +30,7 @@ git push
   - 祝福：吸引信徒聚集歡呼、提升範圍內工作速度與收成。
 - **信徒 AI**：`idle / wander / work / worship / flee / cheer / rest` 七種狀態；頭上願望氣泡（雨／日照／祝福），對應神蹟命中即完成並獲得 6 信仰；自動找工作、自動休息、自動收成。
 - **拖曳信徒**：移動工具下按住信徒即可抓起來（雙腳懸空、張嘴驚訝、手腳擺動，影子留在地面），拖到定點放開。放到農田／果園會指派工作（有職缺時）、放到神壇會去崇拜、放到民居會休息、放到其他地點則在附近停留 2–4 秒後恢復自主行動；短按信徒只選取，不會打斷原本工作。拖曳中若加入第二指會取消抓取並轉為雙指縮放；讀取存檔時會自動放下任何被抓著的信徒。
+- **原創角色造型**：約 2 頭身的 Q 版「星芽靈」——大頭、圓潤頭髮與瀏海、帶雙高光的漸層大眼、眉毛、腮紅、圍巾、鈕扣上衣、小襪子與皮鞋；每位信徒有不同髮色、圍巾色、眼睛色與頭飾（葉芽、小花、星星夾、莓果）。閒置時會眨眼；工作時專注流汗；崇拜時閉眼微笑；享受陽光時閉眼張嘴、雙臂張開；被抓時睜大眼、張嘴、手腳擺動。全部為程式繪製的原創造型（僅以線上 Q 版設計文章與 CC0 素材作風格參考，未使用任何第三方圖片）。
 - **五種建築**：神壇（初始）、農田、果園（神壇 Lv.2 解鎖）、民居（提高人口上限並迎來新信徒）、瞭望塔（人口 5 解鎖；安撫信徒並提升附近收成）。皆可升級至 Lv.3。
 - **存檔**：每 10 秒、分頁隱藏與離開頁面時自動存入 `localStorage['orbkeeper.save.v2']`；選單可手動匯出／匯入 JSON、二次確認重置世界。
 - **音效**：Web Audio API 即時合成，無外部音檔；可靜音並記入存檔。
@@ -147,7 +148,7 @@ orbkeeper/
 │  ├─ powers/                  # powers 定義、PowerSystem、ParticleSystem、rewards（獎勵小太陽）
 │  ├─ entities/                # followers、FollowerSystem、buildings、BuildingSystem（+ 測試）
 │  ├─ systems/                 # GameState、SimContext、ResourceSystem、Simulation（+ 測試）
-│  ├─ render/GameRenderer.ts   # 天空、弧面、植被、建築、信徒、神蹟、粒子
+│  ├─ render/                  # GameRenderer（天空、弧面、建築、神蹟、獎勵小太陽）、followerArt（原創 Q 版信徒造型與表情）
 │  ├─ ui/                      # Hud、icons（原創 inline SVG）
 │  ├─ audio/                   # AudioSynth、sounds（Web Audio 合成）
 │  └─ storage/                 # schema、serialize.test、SaveManager

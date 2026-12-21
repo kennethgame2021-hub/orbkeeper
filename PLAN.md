@@ -138,7 +138,29 @@
 - 放置前有地面弧形高亮與半透明建築幽靈；不可建造地形、占用、火災、信仰不足皆有即時提示。
 - 點選建築開啟資訊卡，可查看即時狀態並升級；解鎖新建築時會跳出提示與音效。
 
-### 4.5 存檔、音效、Debug、UI
+### 4.5 原創角色造型升級（2026-12 追加）
+
+使用者希望參考網路圖片優化人物樣貌；調研後僅採用「造型原則」作靈感，**不下載或複製任何第三方圖片**，所有角色仍由 `src/render/followerArt.ts` 以 Canvas 2D 程式繪製。
+
+**線上參考與取用重點**
+
+- Unity — How to Design a Recognizable Character：剪影優先、誇張 1–2 個特徵、保持比例一致、臉部表情要簡化且可區分（<https://unity.com/blog/design-recognizable-video-game-characters>）。
+- Adobe Firefly — How to draw chibi characters：約 2–2.5 頭身、頭部佔全身 1/3–1/2、大而亮的水滴眼與雙高光、封閉眼以向上弧線＋張嘴表現喜悅（<https://www.adobe.com/uk/products/firefly/discover/how-to-draw-chibi.html>）。
+- Makko — Cozy Game Character Design：圓形為主、頭大身短、眼睛承擔表情、配件與髮型拉開剪影差異（<https://blog.makko.ai/cozy-game-character-design/>）。
+- CharaFold — Chibi Character Reference Sheet：以同一組比例與配件維持角色一致性，用表情欄檢查喜怒驚訝（<https://charafold.com/chibi-character-reference-sheet-template>）。
+- Antahonist — 48 Chibi Fantasy Townsfolk：扁平色塊、粗細一致輪廓、大頭玩具比例、配件讓角色在遊戲尺寸下仍可辨識（<https://antahonist.itch.io/chibi-fantasy-townsfolk>）。
+- 視覺風格參考（CC0，未使用其檔案）：FreeSVG chibi 向量（<https://freesvg.org/tag/chibi>）、OpenGameArt「Cute Girl – Free Sprites」大頭＋圓潤髮塊＋簡單洋裝的扁平粉彩風格（<https://opengameart.org/content/cute-girl-free-sprites>）。
+
+**實際改造**
+
+1. **比例**：由原本約 1.5 頭身改為約 2 頭身；頭部含頭髮半徑 14.2、身體高約 23，頭身重疊無脖子，總高約 63 世界單位（原約 46），手機上約 32px、桌機約 54–63px，更易讀。
+2. **髮型與配件**：新增圓潤後髮、三段式瀏海、兩側鬢髮與頭髮高光；每位信徒依 `outfit` 取得不同髮色；頭頂葉芽外再加小花（`outfit % 4 === 1`）、星星夾（`=== 2`）、莓果（`=== 3`）等配件，維持「星芽靈」剪影辨識度。
+3. **五官**：大橢圓漸層眼（上深下亮）＋一大一小兩個白色高光、依 `outfit/skin` 變化的眼睛顏色、眉毛、腮紅；嘴巴依狀態切換：一般微笑、工作專注小微笑＋汗滴、崇拜／休息／享受閉眼弧線、歡呼與被抓住張嘴、逃跑驚訝張嘴。閒置／散步／休息會定時眨眼。
+4. **服裝**：鐘形上衣（三段漸層）＋下襬飾條、圍巾與單側垂尾、兩顆小鈕扣、圓潤袖子與膚色小手、奶油色短襪＋小皮鞋（依髮色著色）；顏色仍以原本 8 組 `OUTFIT_COLORS` 為主，加上 8 組髮色／圍巾色／眼睛色／葉色變化。
+5. **姿勢**：保留原本 7 狀態與享受／被抓姿勢，但手腳改為有手掌與鞋子的完整四肢；享受時閉眼張嘴、雙臂張開、頭頂音符／愛心／星芒；被抓時張大眼、張嘴、手臂與雙腿擺動、影子留在地面；工作時拿鋤頭、崇拜與歡呼舉手。
+6. **配合調整**：心願氣泡上移至 `y ≈ -84` 避免遮住葉芽；獎勵小太陽生成高度提高到 +112～128，避免與氣泡重疊；信徒點擊與抓取半徑改為 `max(20, 28 × zoom)`、中心高度 +26；選取光環加大至 24×8。存檔格式不變（仍 version 1）。
+
+### 4.6 存檔、音效、Debug、UI
 
 - **自動存檔**：每 10 秒、分頁隱藏與 `pagehide` 時寫入 `localStorage['orbkeeper.save.v2']`；版本化 `SaveData`（version 1），含 seed、相機、資源、80 格地塊、建築、信徒、統計與靜音設定；載入時清除暫態效果與逃跑／歡呼狀態、重算 `nextId`、夾限所有數值。
 - **匯出／匯入**：選單「星核手札」可下載 `orbkeeper-save-YYYYMMDD-HHmm.json`、以檔案匯入（驗證失敗會顯示明確錯誤）；「重置世界」需二次確認並生成新種子星球。
@@ -191,7 +213,8 @@ src/
 │  ├─ ResourceSystem.ts        # 魔力回復、花費、信仰
 │  └─ Simulation.ts            # 每幀模擬順序、生成計時、神壇脈動
 ├─ render/
-│  └─ GameRenderer.ts          # 天空、星球弧面、植被、建築、信徒、神蹟、粒子
+│  ├─ GameRenderer.ts          # 天空、星球弧面、植被、建築、神蹟、獎勵小太陽、粒子
+│  └─ followerArt.ts           # 原創 Q 版信徒造型、表情與姿勢（Canvas 2D）
 ├─ ui/
 │  ├─ Hud.ts                   # DOM HUD、工具列、托盤、資訊卡、選單、Debug
 │  └─ icons.ts                 # 原創 inline SVG
@@ -214,11 +237,12 @@ src/
   - `entities/buildings.test.ts`：解鎖條件、升級費用上限、人口上限。
   - `storage/serialize.test.ts`：JSON 往返、竄改數值夾限、暫態狀態重置、讀檔時自動放下被抓著的信徒（`held=false`、`heldLift=0`）、錯誤 JSON／版本／地塊數／缺神壇／重複佔用拒絕。
   - `systems/simulation.test.ts`：初始狀態、願望完成、魔力不足、魔力回復、日照加成、落雷淨化岩層與驚嚇、降雨滅火、瞭望塔安撫、崇拜產出、農田自動指派與收成、民居與神壇升級解鎖、不可建造條件；日照享受（`sunJoy`、`bask` 音效）、獎勵小太陽生成／吃掉（+3 信仰 +3 魔力、`eat` 音效）與 18 秒逾期消失；拖曳信徒（抓取期間不移動、放開到農田／神壇／民居分別指派工作／崇拜／休息）。
-- **型別與建置**：`tsc --noEmit` 通過；Vite 建置輸出約 148 KB JS（gzip 45.1 KB）＋24 KB CSS（gzip 5.6 KB），無 Three.js。
+- **型別與建置**：`tsc --noEmit` 通過；Vite 建置輸出約 154 KB JS（gzip 46.5 KB）＋24 KB CSS（gzip 5.6 KB），無 Three.js。
 - **Headless Edge 實測**（Playwright-core 僅作為本機驗證工具，不列入專案依賴）：
   - 桌機 1440×900／1100×700：雨、日照、閃電、祝福、願望完成、神壇選取與升級、解鎖果園／瞭望塔、建造農田與民居、Debug 面板、選單、JSON 匯出、重新載入自動存檔、JSON 匯入、重置世界，全程無頁面錯誤。
   - 日照享受與獎勵小太陽（1200×760）：三位信徒進入享受狀態、`bask` 事件觸發、獎勵小太陽生成；在「日照」工具仍啟用時點擊小太陽成功吃掉（獎勵數 2→1、信仰 +3、魔力 +3、飄字「好好吃！+3 信仰 +3 魔力」、工具未被誤觸發、無頁面錯誤）。
   - 拖曳信徒（桌機 1200×760 滑鼠、手機 390×844 觸控）：抓起時 `held=true`、`heldLift=96`、AI 暫停；放到神壇 → 崇拜（Toast「露露 前往神壇崇拜」）；放到農田 → 工作（Toast「阿栗 被指派到農田工作」、`jobId` 正確）；短按信徒只選取且不中斷工作；拖曳空白處仍可正常平移星球，無頁面錯誤。
+  - 角色造型（1440×900，另以 `zoomFactor=1.5` 近拍、手機 390×844）：新 Q 版造型、三種初始信徒的髮色／圍巾／配件差異、享受陽光閉眼張嘴＋音符愛心、被抓時睜大眼張嘴手腳擺動、心願氣泡與獎勵小太陽不重疊；手機拖曳仍正常指派崇拜，無頁面錯誤。
   - 手機 390×844（觸控）：無橫向溢出；HUD、工具列、2×2 建造托盤與資訊卡皆在視窗內；輕觸選取神壇、降雨完成願望、雙指縮放、單指平移後選取地塊皆正常。
   - 橫向 844×390（觸控）：單列 HUD、星球、工具列、托盤與點選皆正常。
 - 備註：headless SwiftShader 軟體渲染下 FPS 僅 1–2，因此自動化測試以 `transition: none` 注入與事件觸發的即時 HUD 更新來避免時間相依；這不是實際 GPU 效能的代表，仍建議在實機手機上量測。
