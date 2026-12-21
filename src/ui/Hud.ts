@@ -432,7 +432,7 @@ export class Hud {
           <span class="info-empty-icon" aria-hidden="true">${ICONS.faith}</span>
           <div>
             <strong>點選地塊、信徒或建築</strong>
-            <span>查看狀態；信徒頭上的氣泡是他們的願望</span>
+            <span>查看狀態；頭頂氣泡是他們的願望</span>
           </div>
         </div>
         <div class="info-content" data-info-content hidden>

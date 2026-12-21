@@ -821,8 +821,8 @@ export class Game {
       const center = tileCenterAngle(building.tileIndex);
       const altitude = sim.world.heightAtAngle(center) + def.hitHeight * 0.45;
       const t = this.view.localTransform(center, altitude);
-      const halfWidth = Math.max(20, 31 * zoom);
-      const halfHeight = Math.max(18, def.hitHeight * 0.55 * zoom);
+      const halfWidth = Math.max(28, 46 * zoom);
+      const halfHeight = Math.max(24, def.hitHeight * 0.55 * zoom);
       if (Math.abs(localX - t.x) <= halfWidth && Math.abs(localY - t.y) <= halfHeight) {
         return { kind: 'building', buildingId: building.id, mode: 'hover' };
       }

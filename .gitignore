@@ -7,4 +7,4 @@ coverage
 .vite
 *.log
 *.tmp.mjs
-godfinger.png
+godfinger*.png

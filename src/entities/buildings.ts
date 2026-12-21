@@ -53,7 +53,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     worshipSlots: [2, 3, 4],
     manaPerWorshipper: [0.22, 0.34, 0.48],
     faithPerWorshipper: [0.7, 1.0, 1.4],
-    hitHeight: 92,
+    hitHeight: 118,
   },
   farm: {
     type: 'farm',
@@ -67,7 +67,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     harvestFaith: [9, 13, 18],
     growthRate: [0.085, 0.1, 0.115],
     powerDecay: 0.009,
-    hitHeight: 36,
+    hitHeight: 44,
   },
   orchard: {
     type: 'orchard',
@@ -82,7 +82,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     harvestFaith: [15, 22, 30],
     growthRate: [0.055, 0.065, 0.075],
     powerDecay: 0.008,
-    hitHeight: 80,
+    hitHeight: 90,
   },
   house: {
     type: 'house',
@@ -93,7 +93,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     maxLevel: 3,
     upgradeCosts: [24, 42],
     popCapBonus: [2, 3, 4],
-    hitHeight: 78,
+    hitHeight: 100,
   },
   watchtower: {
     type: 'watchtower',
@@ -106,7 +106,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     unlock: { population: 5 },
     calmRadius: [5, 7, 9],
     harvestBonus: [0.1, 0.18, 0.28],
-    hitHeight: 116,
+    hitHeight: 150,
   },
 };
 

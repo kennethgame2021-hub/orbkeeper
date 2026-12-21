@@ -42,6 +42,14 @@ interface SurfaceSample {
 
 const OUTLINE = 'rgba(24, 59, 59, 0.55)';
 
+const BUILDING_ART_SCALE: Record<Building['type'], number> = {
+  altar: 1.28,
+  farm: 1.14,
+  orchard: 1.2,
+  house: 1.3,
+  watchtower: 1.28,
+};
+
 function rgba(hex: string, alpha: number): string {
   if (hex.startsWith('rgb')) {
     return hex;
@@ -222,6 +230,34 @@ function drawCloudPuff(
   ctx.restore();
 }
 
+function drawFluffyCloud(ctx: CanvasRenderingContext2D, scale = 1): void {
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.fillStyle = 'rgba(140, 188, 228, 0.5)';
+  ctx.beginPath();
+  ctx.ellipse(2, 12, 54, 13, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-42, 5, 17, 0, TAU);
+  ctx.arc(-22, -5, 22, 0, TAU);
+  ctx.arc(2, -14, 27, 0, TAU);
+  ctx.arc(28, -5, 22, 0, TAU);
+  ctx.arc(47, 6, 15, 0, TAU);
+  ctx.arc(0, 9, 31, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.beginPath();
+  ctx.arc(-4, -21, 13, 0, TAU);
+  ctx.arc(19, -15, 10, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(190, 222, 246, 0.48)';
+  ctx.beginPath();
+  ctx.ellipse(0, 15, 43, 8, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 export class GameRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly clouds: SkyCloud[] = [
@@ -233,6 +269,10 @@ export class GameRenderer {
     { angle: -2.55, altitude: 390, scale: 1.0, speed: 0.005 },
     { angle: 3.5, altitude: 340, scale: 0.95, speed: 0.004 },
     { angle: -3.6, altitude: 300, scale: 0.8, speed: 0.006 },
+    { angle: 0.78, altitude: 410, scale: 0.72, speed: 0.0035 },
+    { angle: -0.95, altitude: 440, scale: 0.68, speed: 0.003 },
+    { angle: 1.85, altitude: 450, scale: 0.75, speed: 0.004 },
+    { angle: -1.9, altitude: 420, scale: 0.7, speed: 0.0038 },
   ];
   private width = 1;
   private height = 1;
@@ -282,19 +322,20 @@ export class GameRenderer {
     const width = this.width;
     const height = this.height;
     const gradient = ctx.createLinearGradient(0, 0, 0, height);
-    gradient.addColorStop(0, '#69c2ec');
-    gradient.addColorStop(0.45, '#a7e0f3');
-    gradient.addColorStop(0.78, '#dff5e6');
-    gradient.addColorStop(1, '#f6f2cf');
+    gradient.addColorStop(0, '#2472cc');
+    gradient.addColorStop(0.34, '#4aa3e6');
+    gradient.addColorStop(0.66, '#93d6ef');
+    gradient.addColorStop(0.86, '#d7f0e6');
+    gradient.addColorStop(1, '#f4f0cc');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
 
     const sunX = width * 0.84;
     const sunY = height * 0.14;
-    const glowRadius = Math.max(width, height) * 0.28;
+    const glowRadius = Math.max(width, height) * 0.34;
     const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, glowRadius);
-    glow.addColorStop(0, 'rgba(255, 246, 200, 0.75)');
-    glow.addColorStop(0.35, 'rgba(255, 236, 170, 0.28)');
+    glow.addColorStop(0, 'rgba(255, 248, 205, 0.85)');
+    glow.addColorStop(0.3, 'rgba(255, 238, 170, 0.34)');
     glow.addColorStop(1, 'rgba(255, 236, 170, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
@@ -303,18 +344,37 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(sunX, sunY);
     ctx.scale(pulse, pulse);
-    ctx.fillStyle = 'rgba(255, 246, 205, 0.92)';
+    ctx.save();
+    ctx.rotate(time * 0.08);
+    ctx.strokeStyle = 'rgba(255, 246, 190, 0.26)';
+    ctx.lineCap = 'round';
+    for (let index = 0; index < 14; index += 1) {
+      const angle = (index / 14) * TAU;
+      const inner = 38 + (index % 2) * 8;
+      const outer = index % 2 === 0 ? 112 : 78;
+      ctx.lineWidth = index % 2 === 0 ? 7 : 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+      ctx.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const disc = ctx.createRadialGradient(-7, -8, 3, 0, 0, 29);
+    disc.addColorStop(0, '#fffbe6');
+    disc.addColorStop(0.55, '#ffec9e');
+    disc.addColorStop(1, '#ffd36a');
+    ctx.fillStyle = disc;
     ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, TAU);
+    ctx.arc(0, 0, 28, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 245, 0.8)';
+    ctx.fillStyle = 'rgba(255, 255, 248, 0.85)';
     ctx.beginPath();
-    ctx.arc(-6, -7, 12, 0, TAU);
+    ctx.arc(-7, -8, 12, 0, TAU);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    ctx.globalAlpha = 0.18;
+    ctx.globalAlpha = 0.16;
     ctx.fillStyle = '#ffffff';
     for (let index = 0; index < 5; index += 1) {
       const x = width * (0.12 + index * 0.19) + Math.sin(time * 0.2 + index) * 8;
@@ -324,6 +384,17 @@ export class GameRenderer {
       ctx.fill();
     }
     ctx.restore();
+
+    for (let index = 0; index < 16; index += 1) {
+      const speed = 5 + (index % 4) * 2;
+      const x = ((index * 173 + time * speed) % (width + 80)) - 40;
+      const y = height * (0.16 + ((index * 53) % 60) / 100) + Math.sin(time * 0.7 + index) * 14;
+      const twinkle = 0.22 + 0.2 * Math.sin(time * 1.6 + index * 2.3);
+      ctx.fillStyle = `rgba(255, 250, 214, ${Math.max(0.05, twinkle)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 1.6 + (index % 3) * 0.7, 0, TAU);
+      ctx.fill();
+    }
   }
 
   private drawDecorativeClouds(ctx: CanvasRenderingContext2D, dt: number): void {
@@ -332,18 +403,18 @@ export class GameRenderer {
     for (const cloud of this.clouds) {
       cloud.angle = wrapPositive(cloud.angle + cloud.speed * dt);
       const alpha = wrapAngle(cloud.angle - view.angle);
-      if (Math.abs(alpha) > 1.05) {
+      if (Math.abs(alpha) > 1.1) {
         continue;
       }
       const t = view.localTransform(cloud.angle, cloud.altitude);
-      if (t.x < -220 || t.x > this.width + 220 || t.y > this.height + 120) {
+      if (t.x < -260 || t.x > this.width + 260 || t.y > this.height + 140) {
         continue;
       }
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.rotation);
-      ctx.globalAlpha = 0.86 * (1 - Math.max(0, (Math.abs(alpha) - 0.75) / 0.3));
-      drawCloudPuff(ctx, 'rgba(255,255,255,0.92)', 'rgba(255,255,255,0.98)', zoom * cloud.scale);
+      ctx.globalAlpha = 0.95 * (1 - Math.max(0, (Math.abs(alpha) - 0.78) / 0.32));
+      drawFluffyCloud(ctx, zoom * cloud.scale * 1.18);
       ctx.restore();
     }
   }
@@ -368,13 +439,14 @@ export class GameRenderer {
       centerY,
       bodyRadius,
     );
-    earthGradient.addColorStop(0, '#8c5f41');
-    earthGradient.addColorStop(0.7, '#6f4a33');
-    earthGradient.addColorStop(1, '#553828');
+    earthGradient.addColorStop(0, '#a16e48');
+    earthGradient.addColorStop(0.62, '#7c5036');
+    earthGradient.addColorStop(1, '#593726');
     ctx.fillStyle = earthGradient;
     ctx.beginPath();
     ctx.arc(centerX, centerY, bodyRadius, 0, TAU);
     ctx.fill();
+    this.drawDeepEarth(ctx, centerX, centerY, zoom, time);
 
     const visibleTiles: Tile[] = [];
     for (const tile of sim.state.tiles) {
@@ -399,7 +471,7 @@ export class GameRenderer {
     }
 
     for (const tile of visibleTiles) {
-      this.drawTileRibbon(ctx, sim, tile);
+      this.drawTileRibbon(ctx, sim, tile, time);
     }
 
     this.drawGroundHighlights(ctx, sim, state, time);
@@ -415,6 +487,66 @@ export class GameRenderer {
     this.drawSunRewards(ctx, sim, time);
     this.drawPreview(ctx, sim, state, time);
     this.drawParticles(ctx, sim);
+  }
+
+  private drawDeepEarth(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    centerY: number,
+    zoom: number,
+    time: number,
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let index = 0; index < 3; index += 1) {
+      const radius = (PLANET_RADIUS - 205 - index * 44) * zoom;
+      if (radius <= 12) {
+        continue;
+      }
+      ctx.strokeStyle = `rgba(54, 31, 20, ${0.2 - index * 0.04})`;
+      ctx.lineWidth = Math.max(3, (14 - index * 2.5) * zoom);
+      ctx.beginPath();
+      ctx.arc(
+        centerX,
+        centerY,
+        radius,
+        Math.PI * (0.16 + index * 0.08) + Math.sin(time * 0.05 + index) * 0.01,
+        Math.PI * (0.84 - index * 0.06),
+      );
+      ctx.stroke();
+    }
+
+    for (let index = 0; index < 26; index += 1) {
+      const h1 = ((index * 73 + 19) % 100) / 100;
+      const h2 = ((index * 37 + 51) % 100) / 100;
+      const offset = (h1 - 0.5) * 2.3;
+      const radius = (PLANET_RADIUS - 185 - h2 * 150) * zoom;
+      if (radius <= 20) {
+        continue;
+      }
+      const theta = this.view.angle + offset;
+      const px = centerX + Math.sin(theta) * radius;
+      const py = centerY - Math.cos(theta) * radius;
+      if (px < -40 || px > this.width + 40 || py > this.height + 40) {
+        continue;
+      }
+      const size = (5 + h2 * 9) * zoom;
+      const tone = index % 3;
+      ctx.fillStyle =
+        tone === 0
+          ? 'rgba(60, 37, 25, 0.34)'
+          : tone === 1
+            ? 'rgba(92, 62, 42, 0.36)'
+            : 'rgba(46, 28, 19, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, size * 1.45, size * 0.9, offset + h1 * 2, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 224, 176, 0.09)';
+      ctx.beginPath();
+      ctx.ellipse(px - size * 0.3, py - size * 0.32, size * 0.62, size * 0.3, offset, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawSunRewards(ctx: CanvasRenderingContext2D, sim: Simulation, time: number): void {
@@ -470,10 +602,16 @@ export class GameRenderer {
     ctx.fill();
   }
 
-  private drawTileRibbon(ctx: CanvasRenderingContext2D, sim: Simulation, tile: Tile): void {
+  private drawTileRibbon(
+    ctx: CanvasRenderingContext2D,
+    sim: Simulation,
+    tile: Tile,
+    time: number,
+  ): void {
     const startAngle = tile.index * TILE_ANGLE;
     const samples = 4;
     const ribbon: SurfaceSample[] = [];
+    const shadow: SurfaceSample[] = [];
     const top: SurfaceSample[] = [];
     const zoom = this.view.zoom;
     const h0 = sim.world.boundaryHeight(tile.index);
@@ -485,20 +623,31 @@ export class GameRenderer {
       const angle = startAngle + t * TILE_ANGLE;
       const inv = 1 - t;
       const height = inv * inv * h0 + 2 * inv * t * h1 + t * t * h2;
-      ribbon.push(this.view.surfacePoint(angle, height - 10));
+      ribbon.push(this.view.surfacePoint(angle, height - 12));
+      shadow.push(this.view.surfacePoint(angle, height - 25));
       top.push(this.view.surfacePoint(angle, height));
     }
 
     const info = TERRAIN_INFO[tile.terrain];
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(shadow[0].x, shadow[0].y);
+    for (let index = 1; index < shadow.length; index += 1) {
+      ctx.lineTo(shadow[index].x, shadow[index].y);
+    }
+    ctx.strokeStyle = 'rgba(45, 26, 16, 0.26)';
+    ctx.lineWidth = Math.max(3, 7 * zoom);
+    ctx.stroke();
+
     ctx.beginPath();
     ctx.moveTo(ribbon[0].x, ribbon[0].y);
     for (let index = 1; index < ribbon.length; index += 1) {
       ctx.lineTo(ribbon[index].x, ribbon[index].y);
     }
     ctx.strokeStyle = info.color;
-    ctx.lineWidth = Math.max(7, 20 * zoom);
+    ctx.lineWidth = Math.max(8, 24 * zoom);
     ctx.stroke();
 
     ctx.beginPath();
@@ -507,21 +656,28 @@ export class GameRenderer {
       ctx.lineTo(top[index].x, top[index].y);
     }
     ctx.strokeStyle = info.accent;
-    ctx.lineWidth = Math.max(1.2, 3.2 * zoom);
-    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = Math.max(1.4, 3.8 * zoom);
+    ctx.globalAlpha = 0.92;
     ctx.stroke();
     ctx.globalAlpha = 1;
 
     if (tile.terrain === TerrainType.Water) {
-      const sparkle = 0.35 + 0.25 * Math.sin(this.timeSeed(tile.index));
-      ctx.strokeStyle = `rgba(255,255,255,${sparkle})`;
-      ctx.lineWidth = Math.max(1, 2.2 * zoom);
-      const start = this.view.surfacePoint(startAngle + TILE_ANGLE * 0.2, tile.height - 2);
-      const end = this.view.surfacePoint(startAngle + TILE_ANGLE * 0.62, tile.height - 2);
-      ctx.beginPath();
-      ctx.moveTo(start.x, start.y);
-      ctx.lineTo(end.x, end.y);
-      ctx.stroke();
+      for (let ripple = 0; ripple < 2; ripple += 1) {
+        const phase = (time * 0.3 + tile.index * 0.13 + ripple * 0.45) % 1;
+        const startA = startAngle + TILE_ANGLE * (0.1 + phase * 0.34 + ripple * 0.12);
+        const endA = Math.min(startAngle + TILE_ANGLE * 0.9, startA + TILE_ANGLE * 0.28);
+        if (endA <= startA) {
+          continue;
+        }
+        const start = this.view.surfacePoint(startA, tile.height - 3);
+        const end = this.view.surfacePoint(endA, tile.height - 3);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.46 - ripple * 0.16})`;
+        ctx.lineWidth = Math.max(1, 2.4 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+      }
     }
 
     if (tile.wet > 0.05) {
@@ -545,10 +701,6 @@ export class GameRenderer {
       ctx.lineWidth = Math.max(1, 3.8 * zoom);
       ctx.stroke();
     }
-  }
-
-  private timeSeed(index: number): number {
-    return (index * 1.7) % TAU;
   }
 
   private drawGroundHighlights(
@@ -670,7 +822,11 @@ export class GameRenderer {
       this.drawFire(ctx, sim, tile, time);
       return;
     }
-    if (tile.plant === 'none' || tile.buildingId !== null) {
+    if (tile.buildingId !== null) {
+      return;
+    }
+    this.drawGroundCover(ctx, sim, tile, time);
+    if (tile.plant === 'none') {
       return;
     }
     const center = tileCenterAngle(tile.index);
@@ -685,65 +841,222 @@ export class GameRenderer {
     ctx.globalAlpha = 0.22;
     ctx.fillStyle = '#20372a';
     ctx.beginPath();
-    ctx.ellipse(0, 0, tile.plant === 'tree' ? 15 : 9, 4, 0, 0, TAU);
+    ctx.ellipse(0, 0, tile.plant === 'tree' ? 19 : 10, 4.5, 0, 0, TAU);
     ctx.fill();
     ctx.globalAlpha = 1;
 
     if (tile.plant === 'tree') {
       const sway = Math.sin(time * 1.1 + tile.plantSeed * 8) * 0.045;
       ctx.rotate(sway);
-      const scale = 0.45 + growth * 0.55;
+      const scale = 0.62 + growth * 0.68;
       ctx.scale(scale, scale);
-      fillRounded(ctx, -4, -30, 8, 30, 3, '#8a5a3a');
-      fillRounded(ctx, -2, -30, 3, 30, 1.5, '#a36f49');
-      const green = ['#4f9c55', '#5fae5d', '#6fbd66'][Math.floor(tile.plantSeed * 3) % 3];
+      fillRounded(ctx, -5, -34, 10, 34, 3.5, '#8a5a3a');
+      fillRounded(ctx, -3, -34, 3.6, 34, 1.8, '#a8744c');
+      fillRounded(ctx, -9, -5, 8, 5, 2, '#8a5a3a');
+      fillRounded(ctx, 1, -5, 8, 5, 2, '#8a5a3a');
+      const greenIndex = Math.floor(tile.plantSeed * 3) % 3;
+      const green = ['#4c9a52', '#5cae5c', '#6bbd66'][greenIndex];
+      const light = ['#73c46e', '#85d27a', '#96df85'][greenIndex];
+      ctx.fillStyle = shade(green, 0.86);
+      ctx.beginPath();
+      ctx.arc(0, -40, 19, 0, TAU);
+      ctx.arc(-15, -29, 14, 0, TAU);
+      ctx.arc(15, -29, 14, 0, TAU);
+      ctx.arc(0, -24, 15, 0, TAU);
+      ctx.fill();
       ctx.fillStyle = green;
       ctx.beginPath();
-      ctx.arc(0, -38, 17, 0, TAU);
-      ctx.arc(-12, -28, 12, 0, TAU);
-      ctx.arc(12, -28, 12, 0, TAU);
+      ctx.arc(0, -44, 15, 0, TAU);
+      ctx.arc(-11, -34, 11, 0, TAU);
+      ctx.arc(11, -35, 11, 0, TAU);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillStyle = light;
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.arc(-5, -44, 7, 0, TAU);
+      ctx.arc(-5, -49, 8, 0, TAU);
+      ctx.arc(7, -43, 6, 0, TAU);
       ctx.fill();
+      ctx.globalAlpha = 1;
+      if (tile.plantSeed > 0.55) {
+        const fruits = ['#ff8a5c', '#ffd15c', '#ff9fb2'];
+        ctx.fillStyle = fruits[Math.floor(tile.plantSeed * 7) % 3];
+        for (let fruit = 0; fruit < 4; fruit += 1) {
+          const fruitAngle = fruit * 1.6 + tile.plantSeed * 5;
+          ctx.beginPath();
+          ctx.arc(Math.cos(fruitAngle) * 12, -36 + Math.sin(fruitAngle) * 9, 2.7, 0, TAU);
+          ctx.fill();
+        }
+      }
     } else if (tile.plant === 'flower') {
-      const scale = 0.45 + growth * 0.55;
+      const scale = 0.55 + growth * 0.62;
       ctx.scale(scale, scale);
+      ctx.fillStyle = '#5fae5a';
+      ctx.beginPath();
+      ctx.ellipse(-5, -5, 5, 2.4, -0.5, 0, TAU);
+      ctx.ellipse(5, -6, 5, 2.4, 0.5, 0, TAU);
+      ctx.fill();
       ctx.strokeStyle = '#4e9a4f';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(-2, -8, 1, -16);
+      ctx.quadraticCurveTo(-2, -9, 1, -19);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(3, -3);
+      ctx.quadraticCurveTo(6, -8, 8, -12);
       ctx.stroke();
       const petals = ['#ff9fb2', '#ffd76a', '#c6a8ff', '#fff1d6'][Math.floor(tile.plantSeed * 4) % 4];
-      ctx.fillStyle = petals;
-      for (let index = 0; index < 5; index += 1) {
-        const angle = (index / 5) * TAU + tile.plantSeed * 2;
+      const drawBloom = (cx: number, cy: number, radius: number): void => {
+        ctx.fillStyle = petals;
+        for (let index = 0; index < 5; index += 1) {
+          const angle = (index / 5) * TAU + tile.plantSeed * 2;
+          ctx.beginPath();
+          ctx.arc(
+            cx + Math.cos(angle) * radius * 1.25,
+            cy + Math.sin(angle) * radius * 1.25,
+            radius * 0.95,
+            0,
+            TAU,
+          );
+          ctx.fill();
+        }
+        ctx.fillStyle = '#f2b233';
         ctx.beginPath();
-        ctx.arc(1 + Math.cos(angle) * 4.2, -17 + Math.sin(angle) * 4.2, 3.2, 0, TAU);
+        ctx.arc(cx, cy, radius * 0.72, 0, TAU);
         ctx.fill();
-      }
-      ctx.fillStyle = '#f2b233';
-      ctx.beginPath();
-      ctx.arc(1, -17, 2.4, 0, TAU);
-      ctx.fill();
+      };
+      drawBloom(1, -21, 3.6);
+      drawBloom(8.5, -13.5, 2.7);
     } else {
-      const scale = 0.5 + growth * 0.5;
+      const scale = 0.62 + growth * 0.58;
       ctx.scale(scale, scale);
-      ctx.strokeStyle = '#5ea858';
-      ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
-      for (let index = -2; index <= 2; index += 1) {
-        const sway = Math.sin(time * 1.6 + tile.plantSeed * 10 + index) * 1.6;
+      for (let index = -3; index <= 3; index += 1) {
+        const sway = Math.sin(time * 1.6 + tile.plantSeed * 10 + index) * 1.7;
+        const bladeHeight =
+          11 + (Math.abs(index) % 2 === 0 ? 4 : 1) + (index === 0 ? 3 : 0);
+        ctx.strokeStyle = index % 2 === 0 ? '#58ad54' : '#78c766';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(index * 3.4, 0);
-        ctx.quadraticCurveTo(index * 4 + sway, -6, index * 4.4 + sway * 1.4, -10 - (index % 2 === 0 ? 3 : 0));
+        ctx.moveTo(index * 2.9, 0);
+        ctx.quadraticCurveTo(
+          index * 3.5 + sway * 0.5,
+          -bladeHeight * 0.55,
+          index * 4 + sway,
+          -bladeHeight,
+        );
         ctx.stroke();
       }
     }
     ctx.restore();
+  }
+
+  private drawGroundCover(
+    ctx: CanvasRenderingContext2D,
+    sim: Simulation,
+    tile: Tile,
+    time: number,
+  ): void {
+    const terrain = tile.terrain;
+    if (
+      terrain !== TerrainType.Grass &&
+      terrain !== TerrainType.Soil &&
+      terrain !== TerrainType.Dry &&
+      terrain !== TerrainType.Rock
+    ) {
+      return;
+    }
+    const zoom = this.view.zoom;
+    const offsets = [-0.34, -0.19, 0.17, 0.33];
+
+    if (terrain === TerrainType.Rock) {
+      for (let index = 0; index < 2; index += 1) {
+        const hash = ((tile.index * 97 + index * 311 + 7) % 100) / 100;
+        const angle = tile.index * TILE_ANGLE + (0.24 + index * 0.5) * TILE_ANGLE;
+        const t = this.view.localTransform(angle, sim.world.heightAtAngle(angle));
+        ctx.save();
+        ctx.translate(t.x, t.y);
+        ctx.rotate(t.rotation);
+        ctx.scale(zoom, zoom);
+        const size = 5 + hash * 5;
+        ctx.fillStyle = index % 2 === 0 ? '#6f7c89' : '#8794a1';
+        ctx.beginPath();
+        ctx.moveTo(-size, 0);
+        ctx.quadraticCurveTo(-size * 0.7, -size * 0.95, 0, -size * 1.05);
+        ctx.quadraticCurveTo(size * 0.85, -size * 0.8, size, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(-size * 0.25, -size * 0.6, size * 0.35, size * 0.16, -0.4, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    for (let index = 0; index < offsets.length; index += 1) {
+      const hash = ((tile.index * 131 + index * 977 + 17) % 1000) / 1000;
+      const angle = tile.index * TILE_ANGLE + (0.5 + offsets[index]) * TILE_ANGLE;
+      const t = this.view.localTransform(angle, sim.world.heightAtAngle(angle));
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.rotate(t.rotation);
+      ctx.scale(zoom, zoom);
+      if (terrain === TerrainType.Grass && hash > 0.74) {
+        const petalColors = ['#fff6d6', '#ffd76a', '#ffb3c7', '#d9c8ff'];
+        const petal = petalColors[tile.index % petalColors.length];
+        const stemHeight = 5 + hash * 2.5;
+        ctx.strokeStyle = '#4f9a4f';
+        ctx.lineWidth = 1.3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -stemHeight);
+        ctx.stroke();
+        ctx.fillStyle = petal;
+        for (let petalIndex = 0; petalIndex < 5; petalIndex += 1) {
+          const petalAngle = (petalIndex / 5) * TAU;
+          ctx.beginPath();
+          ctx.arc(
+            Math.cos(petalAngle) * 2.2,
+            -stemHeight - 1 + Math.sin(petalAngle) * 2.2,
+            1.7,
+            0,
+            TAU,
+          );
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffd15c';
+        ctx.beginPath();
+        ctx.arc(0, -stemHeight - 1, 1.3, 0, TAU);
+        ctx.fill();
+      } else {
+        const sway = Math.sin(time * 1.8 + tile.index * 0.7 + index) * 1.3;
+        const height = 4.5 + hash * 4.5;
+        ctx.strokeStyle =
+          terrain === TerrainType.Dry
+            ? 'rgba(170, 140, 78, 0.85)'
+            : index % 2 === 0
+              ? '#4fa84f'
+              : '#69bf5a';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        for (let blade = -1; blade <= 1; blade += 1) {
+          ctx.beginPath();
+          ctx.moveTo(blade * 2.1, 0);
+          ctx.quadraticCurveTo(
+            blade * 2.8 + sway * 0.4,
+            -height * 0.55,
+            blade * 3.4 + sway,
+            -height - (blade === 0 ? 1.8 : 0),
+          );
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
   }
 
   private drawFire(
@@ -822,15 +1135,16 @@ export class GameRenderer {
       }
       const worshipers = building.type === 'altar' ? sim.followers.countWorshipers(building.id) : 0;
 
+      const artScale = BUILDING_ART_SCALE[building.type];
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.rotation);
       ctx.scale(this.view.zoom, this.view.zoom);
       if (selected) {
-        this.drawSelectionGlow(ctx, building.type === 'altar' ? 36 : 40, time);
+        this.drawSelectionGlow(ctx, building.type === 'altar' ? 48 : 42, time);
       }
       const pop = 1 + Math.sin(clamp01(building.anim) * Math.PI) * 0.14;
-      ctx.scale(pop, pop);
+      ctx.scale(pop * artScale, pop * artScale);
       drawBuildingArt(ctx, building, tile, time, worshipers);
       ctx.restore();
     }
@@ -864,14 +1178,15 @@ export class GameRenderer {
         blessTimer: 0,
         anim: 1,
       };
+      const artScale = BUILDING_ART_SCALE[buildingType];
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(t.rotation);
-      ctx.scale(this.view.zoom, this.view.zoom);
+      ctx.scale(this.view.zoom * artScale, this.view.zoom * artScale);
       ctx.globalAlpha = preview.valid ? 0.62 : 0.42;
       drawBuildingArt(ctx, ghost, tile, time, 0);
       ctx.globalAlpha = 1;
-      const markY = -(BUILDING_DEFS[buildingType].hitHeight + 14);
+      const markY = -(BUILDING_DEFS[buildingType].hitHeight / artScale + 14);
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(0, markY, 10, 0, TAU);
@@ -1496,7 +1811,16 @@ function drawAltar(
   const level = building.level;
   ctx.fillStyle = 'rgba(24, 40, 36, 0.2)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 33, 8, 0, 0, TAU);
+  ctx.ellipse(0, 1, 38, 9, 0, 0, TAU);
+  ctx.fill();
+
+  const halo = ctx.createRadialGradient(0, -68, 4, 0, -68, 58);
+  halo.addColorStop(0, 'rgba(126, 242, 228, 0.36)');
+  halo.addColorStop(0.55, 'rgba(255, 220, 130, 0.15)');
+  halo.addColorStop(1, 'rgba(126, 242, 228, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, -68, 58, 0, TAU);
   ctx.fill();
 
   if (worshipers > 0) {
@@ -1515,19 +1839,33 @@ function drawAltar(
     ctx.stroke();
   }
 
-  fillRounded(ctx, -32, -11, 64, 12, 5, '#d8d0bd');
-  fillRounded(ctx, -32, -11, 64, 4, 2, '#f1ebdb');
-  fillRounded(ctx, -24, -19, 48, 9, 4, '#c5bca8');
-  fillRounded(ctx, -11, -48, 22, 31, 5, '#d9d1be');
-  fillRounded(ctx, -11, -48, 7, 31, 3.5, '#f0e9d8');
+  fillRounded(ctx, -36, -12, 72, 13, 6, '#d8d0bd');
+  fillRounded(ctx, -36, -12, 72, 4.5, 2.2, '#f4eede');
+  ctx.strokeStyle = 'rgba(140, 128, 108, 0.35)';
+  ctx.lineWidth = 1.2;
+  for (let joint = -24; joint <= 24; joint += 12) {
+    ctx.beginPath();
+    ctx.moveTo(joint, -7.5);
+    ctx.lineTo(joint + 2, -1.5);
+    ctx.stroke();
+  }
+  fillRounded(ctx, -28, -20, 56, 9, 4.5, '#c8bfab');
+  fillRounded(ctx, -28, -20, 56, 3, 1.5, '#e7e0cf');
+  fillRounded(ctx, -11, -50, 22, 32, 5, '#d9d1be');
+  fillRounded(ctx, -11, -50, 7, 32, 3.5, '#f2ecdb');
+  ctx.strokeStyle = 'rgba(70, 210, 195, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, -2, 34, 9, 0, 0, TAU);
+  ctx.stroke();
   ctx.strokeStyle = '#279b90';
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(1, -34, 6, 0.4, Math.PI * 1.7);
+  ctx.arc(1, -35, 6.5, 0.4, Math.PI * 1.7);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(0, -34, 2.2, 0, TAU);
+  ctx.arc(0, -35, 2.4, 0, TAU);
   ctx.fillStyle = '#279b90';
   ctx.fill();
 
@@ -1582,17 +1920,16 @@ function drawAltar(
   ctx.lineTo(0, crystalY);
   ctx.closePath();
   ctx.fill();
-  if (worshipers > 0) {
-    for (let index = 0; index < 3; index += 1) {
-      const angle = time * 1.4 + index * 2.1;
-      drawSparkle(
-        ctx,
-        Math.cos(angle) * 24,
-        crystalY + Math.sin(angle * 1.3) * 12,
-        3.2,
-        'rgba(255, 244, 200, 0.9)',
-      );
-    }
+  const moteCount = worshipers > 0 ? 5 : 3;
+  for (let index = 0; index < moteCount; index += 1) {
+    const angle = time * 1.4 + index * 2.1;
+    drawSparkle(
+      ctx,
+      Math.cos(angle) * 26,
+      crystalY + Math.sin(angle * 1.3) * 13,
+      index % 2 === 0 ? 3.4 : 2.6,
+      'rgba(255, 244, 200, 0.9)',
+    );
   }
 }
 
@@ -1601,71 +1938,111 @@ function drawFarm(ctx: CanvasRenderingContext2D, building: Building, time: numbe
   const powered = building.power > 0.15;
   ctx.fillStyle = 'rgba(24, 40, 36, 0.18)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 34, 8, 0, 0, TAU);
+  ctx.ellipse(0, 1, 38, 9, 0, 0, TAU);
   ctx.fill();
 
-  fillRounded(ctx, -33, -17, 66, 18, 6, '#8f5f3f');
-  fillRounded(ctx, -31, -17, 62, 6, 3, '#a8744e');
-  ctx.strokeStyle = 'rgba(90, 55, 30, 0.4)';
+  fillRounded(ctx, -36, -18, 72, 19, 7, '#8a5a3b');
+  fillRounded(ctx, -34, -18, 68, 6.5, 3.2, '#b17c52');
+  fillRounded(ctx, -32, -6, 64, 6, 3, '#774c32');
+  ctx.strokeStyle = 'rgba(70, 42, 24, 0.38)';
   ctx.lineWidth = 1.5;
-  for (let row = 0; row < 2; row += 1) {
+  for (let row = 0; row < 3; row += 1) {
     ctx.beginPath();
-    ctx.moveTo(-27, -10 + row * 5);
-    ctx.lineTo(27, -10 + row * 5);
+    ctx.moveTo(-30, -11.5 + row * 4.2);
+    ctx.lineTo(30, -11.5 + row * 4.2);
     ctx.stroke();
   }
 
-  ctx.strokeStyle = '#b58a5e';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#b98c60';
+  ctx.lineWidth = 3.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-31, -9);
-  ctx.lineTo(-31, -30);
-  ctx.moveTo(31, -9);
-  ctx.lineTo(31, -30);
+  ctx.moveTo(-33, -8);
+  ctx.lineTo(-33, -31);
+  ctx.moveTo(33, -8);
+  ctx.lineTo(33, -31);
+  ctx.moveTo(-16, -8);
+  ctx.lineTo(-16, -25);
+  ctx.moveTo(16, -8);
+  ctx.lineTo(16, -25);
   ctx.stroke();
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.moveTo(-33, -24);
-  ctx.lineTo(33, -24);
-  ctx.moveTo(-33, -16);
-  ctx.lineTo(33, -16);
+  ctx.moveTo(-35, -24);
+  ctx.lineTo(35, -24);
+  ctx.moveTo(-35, -15.5);
+  ctx.lineTo(-17, -15.5);
+  ctx.moveTo(17, -15.5);
+  ctx.lineTo(35, -15.5);
   ctx.stroke();
 
-  const rows = 2;
+  const cornerFlowers: Array<[number, number, string]> = [
+    [-29, -19, '#ffd76a'],
+    [29, -19, '#ffb3c7'],
+  ];
+  for (const [fx, fy, color] of cornerFlowers) {
+    ctx.strokeStyle = '#4f9a4f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy + 3);
+    ctx.lineTo(fx, fy - 2);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    for (let petal = 0; petal < 5; petal += 1) {
+      const petalAngle = (petal / 5) * TAU;
+      ctx.beginPath();
+      ctx.arc(fx + Math.cos(petalAngle) * 2.2, fy - 3 + Math.sin(petalAngle) * 2.2, 1.8, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f2a62e';
+    ctx.beginPath();
+    ctx.arc(fx, fy - 3, 1.3, 0, TAU);
+    ctx.fill();
+  }
+
+  const rows = 3;
   const columns = 5;
   const plantColor = powered
     ? crop >= 0.92
       ? '#f2c14e'
       : crop > 0.55
-        ? '#8cc65c'
-        : '#79b85a'
+        ? '#8ccf5c'
+        : '#77bd58'
     : '#9aa57f';
-  const height = 5 + crop * 17;
+  const baseHeight = 5 + crop * 17;
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
-      const x = -24 + column * 12 + (row % 2) * 3;
-      const baseY = -11 + row * 5;
+      const x = -23 + column * 11.5 + (row % 2) * 2.5;
+      const baseY = -12 + row * 4.2;
+      const height = baseHeight * (row === 1 ? 1.1 : 1);
       const sway = powered ? Math.sin(time * 1.8 + column + row) * 1.4 : -3;
       ctx.strokeStyle = plantColor;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.3;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(x, baseY);
       ctx.quadraticCurveTo(x + sway * 0.4, baseY - height * 0.55, x + sway, baseY - height);
       ctx.stroke();
-      if (crop > 0.35) {
+      if (crop > 0.3) {
         ctx.fillStyle = powered && crop >= 0.92 ? '#ffe08a' : plantColor;
         ctx.beginPath();
-        ctx.ellipse(x + sway - 3.5, baseY - height * 0.72, 3.6, 2, -0.6, 0, TAU);
-        ctx.ellipse(x + sway + 3.5, baseY - height * 0.55, 3.6, 2, 0.6, 0, TAU);
+        ctx.ellipse(x + sway - 3.5, baseY - height * 0.72, 3.7, 2.1, -0.6, 0, TAU);
+        ctx.ellipse(x + sway + 3.5, baseY - height * 0.55, 3.7, 2.1, 0.6, 0, TAU);
+        ctx.fill();
+      }
+      if (crop >= 0.92) {
+        ctx.fillStyle = '#fff1b0';
+        ctx.beginPath();
+        ctx.arc(x + sway, baseY - height - 1.5, 2.1, 0, TAU);
         ctx.fill();
       }
     }
   }
 
   if (!powered) {
-    drawStatusBubble(ctx, 0, -50 + Math.sin(time * 3) * 1.5, 'power', time);
+    drawStatusBubble(ctx, 0, -52 + Math.sin(time * 3) * 1.5, 'power', time);
   } else if (crop >= 1) {
-    drawStatusBubble(ctx, 0, -54 + Math.sin(time * 3.4) * 1.5, 'ready', time);
+    drawStatusBubble(ctx, 0, -56 + Math.sin(time * 3.4) * 1.5, 'ready', time);
   }
 }
 
@@ -1674,99 +2051,205 @@ function drawOrchard(ctx: CanvasRenderingContext2D, building: Building, time: nu
   const powered = building.power > 0.15;
   ctx.fillStyle = 'rgba(24, 40, 36, 0.18)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 35, 8, 0, 0, TAU);
+  ctx.ellipse(0, 1, 38, 9, 0, 0, TAU);
   ctx.fill();
-  fillRounded(ctx, -34, -14, 68, 15, 7, '#7fa45c');
-  fillRounded(ctx, -31, -15, 62, 5, 2.5, '#98be70');
-  fillRounded(ctx, -28, -7, 56, 7, 3, '#8f5f3f');
+  fillRounded(ctx, -37, -15, 74, 17, 8, '#6f9c55');
+  fillRounded(ctx, -34, -16, 68, 5.5, 2.7, '#9ac474');
+  fillRounded(ctx, -31, -7, 62, 8, 3.5, '#8a5a3b');
+  ctx.strokeStyle = '#b98c60';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-34, -8);
+  ctx.lineTo(-34, -27);
+  ctx.moveTo(34, -8);
+  ctx.lineTo(34, -27);
+  ctx.stroke();
+  const tuftColors = ['#4f9a4f', '#69b85a'];
+  for (let tuft = -2; tuft <= 2; tuft += 1) {
+    if (tuft === 0) {
+      continue;
+    }
+    const tx = tuft * 14;
+    ctx.strokeStyle = tuftColors[Math.abs(tuft) % 2];
+    ctx.lineWidth = 1.7;
+    for (let blade = -1; blade <= 1; blade += 1) {
+      ctx.beginPath();
+      ctx.moveTo(tx + blade * 2, -9);
+      ctx.quadraticCurveTo(tx + blade * 2.8, -13, tx + blade * 3.2, -16 - (blade === 0 ? 2 : 0));
+      ctx.stroke();
+    }
+  }
 
-  const positions = building.level >= 3 ? [-20, 0, 20] : [-14, 14];
+  const positions = building.level >= 2 ? [-21, 0, 21] : [-14, 14];
   for (let index = 0; index < positions.length; index += 1) {
     const x = positions[index];
     const sway = Math.sin(time * 1.2 + index * 1.3) * 0.04;
     ctx.save();
     ctx.translate(x, -10);
     ctx.rotate(sway);
-    const scale = building.level >= 3 && index === 1 ? 0.9 : 1;
+    const scale = building.level >= 2 && index === 1 ? 0.88 : 1;
     ctx.scale(scale, scale);
-    fillRounded(ctx, -3.5, -28, 7, 28, 3, '#8a5a3a');
-    ctx.fillStyle = powered ? (crop > 0.7 ? '#5aa85a' : '#7aae62') : '#9aa58a';
+    fillRounded(ctx, -4, -29, 8, 29, 3.5, '#8a5a3a');
+    fillRounded(ctx, -2, -29, 3, 29, 1.5, '#a8744c');
+    const canopyBase = powered ? (crop > 0.7 ? '#4f9f55' : '#6daa5f') : '#9aa58a';
+    const canopyLight = powered ? (crop > 0.7 ? '#7dcc70' : '#95c77d') : '#b4bca6';
+    ctx.fillStyle = shade(canopyBase, 0.86);
     ctx.beginPath();
-    ctx.arc(0, -35, 16, 0, TAU);
-    ctx.arc(-11, -26, 11, 0, TAU);
-    ctx.arc(11, -26, 11, 0, TAU);
+    ctx.arc(0, -36, 17, 0, TAU);
+    ctx.arc(-12, -26, 12, 0, TAU);
+    ctx.arc(12, -26, 12, 0, TAU);
+    ctx.arc(0, -22, 12, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fillStyle = canopyBase;
     ctx.beginPath();
-    ctx.arc(-5, -41, 6.5, 0, TAU);
+    ctx.arc(0, -39, 13, 0, TAU);
+    ctx.arc(-9, -31, 9.5, 0, TAU);
+    ctx.arc(9, -31, 9.5, 0, TAU);
     ctx.fill();
-    const fruitCount = Math.floor(crop * 6);
+    ctx.fillStyle = canopyLight;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.arc(-4, -43, 6.5, 0, TAU);
+    ctx.arc(6, -37, 4.5, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    const fruitCount = Math.floor(crop * 7);
     for (let fruit = 0; fruit < fruitCount; fruit += 1) {
-      const angle = fruit * 1.05 + index;
-      const fx = Math.cos(angle) * 11;
-      const fy = -32 + Math.sin(angle) * 8;
+      const angle = fruit * 0.95 + index;
+      const fx = Math.cos(angle) * 11.5;
+      const fy = -32 + Math.sin(angle) * 8.5;
       ctx.fillStyle = fruit % 2 === 0 ? '#f28b5b' : '#ffc857';
       ctx.beginPath();
-      ctx.arc(fx, fy, 2.8, 0, TAU);
+      ctx.arc(fx, fy, 3, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.arc(fx - 0.9, fy - 0.9, 0.9, 0, TAU);
       ctx.fill();
     }
     ctx.restore();
   }
 
   if (!powered) {
-    drawStatusBubble(ctx, 0, -66 + Math.sin(time * 3) * 1.5, 'power', time);
+    drawStatusBubble(ctx, 0, -70 + Math.sin(time * 3) * 1.5, 'power', time);
   } else if (crop >= 1) {
-    drawStatusBubble(ctx, 0, -68 + Math.sin(time * 3.4) * 1.5, 'ready', time);
+    drawStatusBubble(ctx, 0, -72 + Math.sin(time * 3.4) * 1.5, 'ready', time);
   }
 }
 
 function drawHouse(ctx: CanvasRenderingContext2D, building: Building, time: number): void {
   const roofColors = ['#e8785a', '#2f9d94', '#7a6bd6', '#e3a53a'];
-  const roof = roofColors[building.id % roofColors.length];
-  const wall = ['#fff1d6', '#ffe8d2', '#eef7e4', '#f6ecff'][building.id % 4];
+  const paletteIndex = Math.abs(building.id) % roofColors.length;
+  const roof = roofColors[paletteIndex];
+  const wall = ['#fff1d6', '#ffe8d2', '#eef7e4', '#f6ecff'][paletteIndex];
   const level = building.level;
   const bodyHeight = 40 + (level >= 3 ? 6 : 0);
 
   ctx.fillStyle = 'rgba(24, 40, 36, 0.2)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 28, 7, 0, 0, TAU);
+  ctx.ellipse(0, 1, 32, 8, 0, 0, TAU);
   ctx.fill();
 
   if (level >= 2) {
-    fillRounded(ctx, 15, -27, 20, 27, 4, shade(wall, 0.93));
+    fillRounded(ctx, 15, -27, 20, 21, 4, shade(wall, 0.93));
     ctx.fillStyle = roof;
     ctx.beginPath();
     ctx.moveTo(13, -27);
-    ctx.lineTo(25, -40);
+    ctx.lineTo(25, -41);
     ctx.lineTo(38, -27);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(17, -28);
+    ctx.lineTo(25, -38);
+    ctx.lineTo(26, -28);
     ctx.closePath();
     ctx.fill();
   }
 
-  fillRounded(ctx, -22, -bodyHeight, 44, bodyHeight, 5, wall);
+  fillRounded(ctx, -22, -bodyHeight, 44, bodyHeight - 6, 6, wall);
   fillRounded(ctx, -22, -bodyHeight, 44, 6, 3, 'rgba(255,255,255,0.45)');
 
+  ctx.strokeStyle = '#b98a5e';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-21.5, -bodyHeight + 4);
+  ctx.lineTo(-21.5, -8);
+  ctx.moveTo(21.5, -bodyHeight + 4);
+  ctx.lineTo(21.5, -8);
+  ctx.stroke();
+  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-21.5, -24);
+  ctx.lineTo(21.5, -24);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  fillRounded(ctx, -25, -8, 50, 9, 3.5, '#cfc6b2');
+  fillRounded(ctx, -25, -8, 50, 3, 1.5, '#ebe4d4');
+  ctx.strokeStyle = 'rgba(120, 108, 90, 0.35)';
+  ctx.lineWidth = 1.1;
+  for (let joint = -16; joint <= 16; joint += 8) {
+    ctx.beginPath();
+    ctx.moveTo(joint, -5);
+    ctx.lineTo(joint + 1.5, 0.5);
+    ctx.stroke();
+  }
+
+  fillRounded(ctx, 9, -bodyHeight - 28, 9, 19, 2.5, '#b98564');
+  fillRounded(ctx, 8, -bodyHeight - 30, 11, 5, 2, '#a36f4d');
+
+  fillRounded(ctx, -31, -bodyHeight - 1, 62, 6, 3, shade(roof, 0.82));
   ctx.fillStyle = roof;
   ctx.beginPath();
-  ctx.moveTo(-29, -bodyHeight + 2);
-  ctx.quadraticCurveTo(-25, -bodyHeight - 22, 0, -bodyHeight - 26);
-  ctx.quadraticCurveTo(25, -bodyHeight - 22, 29, -bodyHeight + 2);
+  ctx.moveTo(-30, -bodyHeight + 1);
+  ctx.quadraticCurveTo(-26, -bodyHeight - 23, 0, -bodyHeight - 27);
+  ctx.quadraticCurveTo(26, -bodyHeight - 23, 30, -bodyHeight + 1);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.beginPath();
-  ctx.moveTo(-20, -bodyHeight - 7);
-  ctx.quadraticCurveTo(-10, -bodyHeight - 20, 0, -bodyHeight - 22);
-  ctx.quadraticCurveTo(-8, -bodyHeight - 12, -12, -bodyHeight - 3);
+  ctx.moveTo(-20, -bodyHeight - 8);
+  ctx.quadraticCurveTo(-10, -bodyHeight - 21, 0, -bodyHeight - 23);
+  ctx.quadraticCurveTo(-8, -bodyHeight - 13, -12, -bodyHeight - 4);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-19, -bodyHeight - 9);
+  ctx.quadraticCurveTo(-10, -bodyHeight - 21, 1, -bodyHeight - 24);
+  ctx.stroke();
 
-  fillRounded(ctx, -7, -19, 14, 19, 6, '#8a5a3a');
+  for (let index = 0; index < 2; index += 1) {
+    const puff = (time * 0.45 + index * 0.5 + building.id * 0.13) % 1;
+    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - puff) * 0.58})`;
+    ctx.beginPath();
+    ctx.arc(13.5 + puff * 8, -bodyHeight - 32 - puff * 18, 3 + puff * 3.5, 0, TAU);
+    ctx.fill();
+  }
+
+  fillRounded(ctx, -8, -23, 16, 17, 7, '#8a5a3a');
+  fillRounded(ctx, -6, -21, 5, 13, 2.5, '#a36f49');
   ctx.fillStyle = '#ffd27a';
   ctx.beginPath();
-  ctx.arc(4, -9, 1.6, 0, TAU);
+  ctx.arc(4, -14.5, 1.7, 0, TAU);
   ctx.fill();
 
+  const windowX = 15.5;
+  const windowY = -bodyHeight + 15.5;
+  const windowGlow = ctx.createRadialGradient(windowX, windowY, 1, windowX, windowY, 17);
+  windowGlow.addColorStop(0, 'rgba(255, 224, 140, 0.55)');
+  windowGlow.addColorStop(1, 'rgba(255, 224, 140, 0)');
+  ctx.fillStyle = windowGlow;
+  ctx.beginPath();
+  ctx.arc(windowX, windowY, 17, 0, TAU);
+  ctx.fill();
   fillRounded(ctx, 10, -bodyHeight + 10, 11, 11, 3, '#ffe6a3');
   ctx.strokeStyle = 'rgba(120, 80, 40, 0.45)';
   ctx.lineWidth = 1.4;
@@ -1777,16 +2260,25 @@ function drawHouse(ctx: CanvasRenderingContext2D, building: Building, time: numb
   ctx.lineTo(21, -bodyHeight + 15.5);
   ctx.stroke();
 
+  fillRounded(ctx, 8.5, -bodyHeight + 21.5, 14, 4.5, 2, '#a9774c');
+  const boxFlowers = ['#ff9fb2', '#ffd76a', '#fff1d6'];
+  for (let index = 0; index < 3; index += 1) {
+    ctx.fillStyle = boxFlowers[index];
+    ctx.beginPath();
+    ctx.arc(11.2 + index * 4, -bodyHeight + 21, 1.8, 0, TAU);
+    ctx.fill();
+  }
+
   if (level >= 2) {
-    fillRounded(ctx, 19, -23, 9, 9, 2.5, '#ffe6a3');
-    fillRounded(ctx, 9, -bodyHeight - 24, 8, 14, 2, '#b98564');
-    for (let index = 0; index < 2; index += 1) {
-      const puff = (time * 0.45 + index * 0.5 + building.id * 0.13) % 1;
-      ctx.fillStyle = `rgba(255,255,255,${(1 - puff) * 0.55})`;
-      ctx.beginPath();
-      ctx.arc(13 + puff * 8, -bodyHeight - 28 - puff * 18, 3 + puff * 3.5, 0, TAU);
-      ctx.fill();
-    }
+    fillRounded(ctx, 19.5, -22, 9, 9, 2.5, '#ffe6a3');
+    ctx.strokeStyle = 'rgba(120, 80, 40, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(24, -22);
+    ctx.lineTo(24, -13);
+    ctx.moveTo(19.5, -17.5);
+    ctx.lineTo(28.5, -17.5);
+    ctx.stroke();
   }
 
   if (level >= 3) {
@@ -1794,13 +2286,13 @@ function drawHouse(ctx: CanvasRenderingContext2D, building: Building, time: numb
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(-24, -bodyHeight - 20);
-    ctx.lineTo(-24, -bodyHeight - 42);
+    ctx.lineTo(-24, -bodyHeight - 44);
     ctx.stroke();
     ctx.fillStyle = '#ffd27a';
     ctx.beginPath();
-    ctx.moveTo(-24, -bodyHeight - 42);
-    ctx.lineTo(-10 + Math.sin(time * 4) * 2, -bodyHeight - 37);
-    ctx.lineTo(-24, -bodyHeight - 32);
+    ctx.moveTo(-24, -bodyHeight - 44);
+    ctx.lineTo(-8 + Math.sin(time * 4) * 2.5, -bodyHeight - 38.5);
+    ctx.lineTo(-24, -bodyHeight - 33);
     ctx.closePath();
     ctx.fill();
   }
@@ -1811,73 +2303,121 @@ function drawWatchtower(ctx: CanvasRenderingContext2D, building: Building, time:
   const height = 56 + (level - 1) * 8;
   ctx.fillStyle = 'rgba(24, 40, 36, 0.2)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 25, 6.5, 0, 0, TAU);
+  ctx.ellipse(0, 1, 29, 7.5, 0, 0, TAU);
   ctx.fill();
 
-  ctx.fillStyle = '#c7ccd0';
+  const stoneGradient = ctx.createLinearGradient(-18, 0, 18, 0);
+  stoneGradient.addColorStop(0, '#e2e6e9');
+  stoneGradient.addColorStop(0.45, '#c7ccd0');
+  stoneGradient.addColorStop(1, '#a7aeb4');
+  ctx.fillStyle = stoneGradient;
   ctx.beginPath();
-  ctx.moveTo(-18, 0);
+  ctx.moveTo(-18, -5);
   ctx.lineTo(-13, -height);
   ctx.lineTo(13, -height);
-  ctx.lineTo(18, 0);
+  ctx.lineTo(18, -5);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
   ctx.beginPath();
-  ctx.moveTo(-18, 0);
+  ctx.moveTo(-18, -5);
   ctx.lineTo(-13, -height);
-  ctx.lineTo(-6, -height);
-  ctx.lineTo(-10, 0);
+  ctx.lineTo(-7, -height);
+  ctx.lineTo(-10.5, -5);
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = 'rgba(90, 100, 110, 0.35)';
   ctx.lineWidth = 1.4;
-  for (let index = 1; index < 4; index += 1) {
-    const y = (-height * index) / 4;
+  for (let index = 1; index < 5; index += 1) {
+    const y = (-height * index) / 5;
     ctx.beginPath();
-    ctx.moveTo(-15, y);
-    ctx.lineTo(15, y);
+    ctx.moveTo(-15.5, y);
+    ctx.lineTo(15.5, y);
     ctx.stroke();
   }
+  ctx.globalAlpha = 0.55;
+  for (let index = 0; index < 4; index += 1) {
+    const y = (-height * (index + 0.5)) / 5;
+    ctx.beginPath();
+    ctx.moveTo(index % 2 === 0 ? -6 : 4, y);
+    ctx.lineTo(index % 2 === 0 ? -6 : 4, y - height / 5);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
 
-  fillRounded(ctx, -5, -height + 14, 10, 15, 5, '#4d5b6b');
+  fillRounded(ctx, -22, -8, 44, 9, 3.5, '#aeb5ba');
+  fillRounded(ctx, -22, -8, 44, 3, 1.5, '#d3d8dc');
+
+  const lanternY = -height + 21;
+  const lanternGlow = ctx.createRadialGradient(0, lanternY, 1, 0, lanternY, 16);
+  lanternGlow.addColorStop(0, 'rgba(255, 224, 138, 0.65)');
+  lanternGlow.addColorStop(1, 'rgba(255, 224, 138, 0)');
+  ctx.fillStyle = lanternGlow;
+  ctx.beginPath();
+  ctx.arc(0, lanternY, 16, 0, TAU);
+  ctx.fill();
+  fillRounded(ctx, -5, -height + 13, 10, 16, 5, '#4d5b6b');
   ctx.fillStyle = '#ffe08a';
   ctx.beginPath();
-  ctx.arc(0, -height + 21, 2.6, 0, TAU);
+  ctx.arc(0, lanternY, 2.8, 0, TAU);
   ctx.fill();
 
-  fillRounded(ctx, -22, -height - 5, 44, 7, 3, '#a9774c');
-  fillRounded(ctx, -22, -height - 5, 44, 3, 1.5, '#c99565');
+  fillRounded(ctx, -23, -height - 5, 46, 7, 3, '#a9774c');
+  fillRounded(ctx, -23, -height - 5, 46, 3, 1.5, '#cf9b6b');
+  ctx.strokeStyle = '#b9855a';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
   for (let index = -2; index <= 2; index += 1) {
-    fillRounded(ctx, index * 8 - 1.5, -height - 13, 3, 9, 1.5, '#b9855a');
+    ctx.beginPath();
+    ctx.moveTo(index * 8, -height - 5);
+    ctx.lineTo(index * 8, -height - 14);
+    ctx.stroke();
   }
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-17, -height - 13.5);
+  ctx.lineTo(17, -height - 13.5);
+  ctx.stroke();
 
   ctx.fillStyle = '#d96b52';
   ctx.beginPath();
-  ctx.moveTo(-22, -height - 13);
-  ctx.lineTo(0, -height - 34);
-  ctx.lineTo(22, -height - 13);
+  ctx.moveTo(-23, -height - 14);
+  ctx.quadraticCurveTo(-12, -height - 26, 0, -height - 35);
+  ctx.quadraticCurveTo(12, -height - 26, 23, -height - 14);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.beginPath();
-  ctx.moveTo(-15, -height - 16);
-  ctx.lineTo(0, -height - 31);
-  ctx.lineTo(-2, -height - 16);
+  ctx.moveTo(-15, -height - 17);
+  ctx.quadraticCurveTo(-7, -height - 27, 0, -height - 32);
+  ctx.quadraticCurveTo(-3, -height - 24, -2, -height - 17);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-14, -height - 18);
+  ctx.quadraticCurveTo(-6, -height - 27, 1, -height - 32);
+  ctx.stroke();
 
   ctx.strokeStyle = '#8a5a3a';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(0, -height - 34);
-  ctx.lineTo(0, -height - 52);
+  ctx.moveTo(0, -height - 35);
+  ctx.lineTo(0, -height - 55);
   ctx.stroke();
   ctx.fillStyle = '#2f9d94';
   ctx.beginPath();
-  ctx.moveTo(0, -height - 52);
-  ctx.lineTo(15 + Math.sin(time * 5) * 2.5, -height - 47);
-  ctx.lineTo(0, -height - 42);
+  ctx.moveTo(0, -height - 55);
+  ctx.quadraticCurveTo(8, -height - 54, 17 + Math.sin(time * 5) * 2.5, -height - 49);
+  ctx.quadraticCurveTo(9, -height - 46, 0, -height - 44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.beginPath();
+  ctx.moveTo(0, -height - 54);
+  ctx.quadraticCurveTo(6, -height - 53, 11, -height - 50.5);
+  ctx.lineTo(0, -height - 50);
   ctx.closePath();
   ctx.fill();
 }
