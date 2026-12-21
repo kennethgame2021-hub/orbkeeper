@@ -90,8 +90,8 @@ export class Game {
   private readonly hudActions: HudActions = {
     onSelectTool: (tool) => this.selectTool(tool),
     onToggleBuildTray: () => this.toggleBuildTray(),
-    onZoomIn: () => this.zoomBy(0.85),
-    onZoomOut: () => this.zoomBy(1.18),
+    onZoomIn: () => this.zoomBy(1.22),
+    onZoomOut: () => this.zoomBy(0.82),
     onResetView: () => {
       this.view.resetView();
       this.audio.play('ui');

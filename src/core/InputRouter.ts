@@ -319,7 +319,7 @@ export class InputRouter {
       delta *= 400;
     }
     delta = Math.max(-280, Math.min(280, delta));
-    this.view.zoomBy(Math.exp(delta * 0.0011));
+    this.view.zoomBy(Math.exp(-delta * 0.0011));
   };
 
   private handleContextMenu = (event: Event): void => {
