@@ -209,7 +209,7 @@ export class BuildingSystem {
 
       if (building.crop < 1 && activeWorkers > 0) {
         const growth =
-          levelValue(def.growthRate, building.level, 0.085) *
+          levelValue(def.growthRate, building.level, 0.075) *
           activeWorkers *
           (building.blessTimer > 0 ? 1.5 : 1) *
           (building.power > 0.05 ? 1 : 0.15);
@@ -267,7 +267,7 @@ export class BuildingSystem {
     const def = BUILDING_DEFS[building.type];
     const center = tileCenterAngle(building.tileIndex);
     const tile = this.ctx.world.getTile(building.tileIndex);
-    const baseYield = levelValue(def.harvestFaith, building.level, 9);
+    const baseYield = levelValue(def.harvestFaith, building.level, 8);
     const bonus = this.getHarvestBonusAt(center);
     const yieldAmount = Math.max(1, Math.round(baseYield * (1 + bonus)));
 

@@ -125,6 +125,39 @@ export class World {
     return { clearedRock: false, ignited, hitWater: false, hitBuilding: false };
   }
 
+  canReclaim(tile: Tile): boolean {
+    return tile.terrain === TerrainType.Water;
+  }
+
+  canFlood(tile: Tile): boolean {
+    return tile.terrain !== TerrainType.Water && tile.buildingId === null;
+  }
+
+  reclaim(tile: Tile): boolean {
+    if (!this.canReclaim(tile)) {
+      return false;
+    }
+    this.setTerrain(tile, TerrainType.Grass);
+    tile.moisture = 0.5;
+    tile.growth = 0;
+    tile.wet = 0;
+    tile.fire = 0;
+    tile.plant = 'none';
+    tile.plantGrowth = 0;
+    return true;
+  }
+
+  flood(tile: Tile): boolean {
+    if (!this.canFlood(tile)) {
+      return false;
+    }
+    this.setTerrain(tile, TerrainType.Water);
+    tile.growth = 0;
+    tile.wet = 1;
+    tile.sunlit = 0;
+    return true;
+  }
+
   setTerrain(tile: Tile, terrain: TerrainType): void {
     tile.terrain = terrain;
     const info = TERRAIN_INFO[terrain];

@@ -3,8 +3,9 @@ import { BUILDING_DEFS, getPopulationCap, getUnlockStatus } from '../entities/bu
 import { FollowerState } from '../entities/followers';
 import { Simulation } from './Simulation';
 import type { SimEvent, SimViewport } from './SimContext';
-import { tileCenterAngle } from '../world/arc';
-import { DEFAULT_WORLD_SEED, TerrainType } from '../world/terrain';
+import { SUN_REWARD_FAITH, SUN_REWARD_MANA } from '../powers/rewards';
+import { tileCenterAngle, tileIndexAtAngle } from '../world/arc';
+import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
 
 const view: SimViewport = {
   width: 1200,
@@ -77,6 +78,10 @@ describe('simulation: resources, wishes and powers', () => {
     ).toBe(true);
 
     const reward = sim.rewards[0];
+    expect(reward.faith).toBe(SUN_REWARD_FAITH);
+    expect(reward.mana).toBe(SUN_REWARD_MANA);
+    expect(reward.faith).toBe(1);
+    expect(reward.mana).toBe(2);
     const faithBefore = sim.state.resources.faith;
     sim.state.resources.mana = 10;
     const collected = sim.collectReward(reward.id);
@@ -262,6 +267,87 @@ describe('simulation: followers and buildings economy', () => {
     const restDrop = sim.followers.dropFollower(rester.id, tileCenterAngle(1));
     expect(restDrop.assignment).toBe('rest');
     expect(rester.state).toBe(FollowerState.Rest);
+  });
+
+  it('reclaims water into buildable grass and spends faith', () => {
+    const { sim, events } = createSim();
+    const water = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Water);
+    expect(water).toBeDefined();
+    if (!water) {
+      return;
+    }
+    const faithBefore = sim.state.resources.faith;
+    const cost = TERRAIN_ACTION_DEFS.reclaim.cost;
+
+    expect(sim.shapeTerrain('reclaim', water.index)).toEqual({ ok: true, reason: '' });
+    expect(sim.state.resources.faith).toBeCloseTo(faithBefore - cost, 5);
+    expect(water.terrain).toBe(TerrainType.Grass);
+    expect(water.targetHeight).toBeGreaterThan(0);
+    expect(water.moisture).toBeLessThan(0.6);
+    expect(water.plant).toBe('none');
+    expect(sim.buildings.canPlace('farm', water.index).ok).toBe(true);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'reclaim')).toBe(true);
+
+    const faithAfterReclaim = sim.state.resources.faith;
+    expect(sim.shapeTerrain('reclaim', water.index).ok).toBe(false);
+    expect(sim.state.resources.faith).toBeCloseTo(faithAfterReclaim, 5);
+
+    advance(sim, 2);
+    expect(water.height).toBeCloseTo(water.targetHeight, 2);
+  });
+
+  it('floods empty land into water but refuses buildings, followers and water', () => {
+    const { sim, events } = createSim();
+    const grass = sim.state.tiles.find(
+      (tile) =>
+        tile.terrain === TerrainType.Grass &&
+        tile.buildingId === null &&
+        !sim.state.followers.some((follower) => tileIndexAtAngle(follower.angle) === tile.index),
+    );
+    expect(grass).toBeDefined();
+    if (!grass) {
+      return;
+    }
+    const faithBefore = sim.state.resources.faith;
+    const cost = TERRAIN_ACTION_DEFS.flood.cost;
+
+    expect(sim.shapeTerrain('flood', grass.index)).toEqual({ ok: true, reason: '' });
+    expect(sim.state.resources.faith).toBeCloseTo(faithBefore - cost, 5);
+    expect(grass.terrain).toBe(TerrainType.Water);
+    expect(grass.targetHeight).toBeLessThan(0);
+    expect(grass.plant).toBe('none');
+    expect(grass.moisture).toBe(1);
+    expect(events.some((event) => event.type === 'sound' && event.name === 'flood')).toBe(true);
+
+    const faithAfterFlood = sim.state.resources.faith;
+    expect(sim.shapeTerrain('flood', grass.index).ok).toBe(false);
+    expect(sim.state.resources.faith).toBeCloseTo(faithAfterFlood, 5);
+
+    const buildingCheck = sim.canShapeTerrain('flood', 0);
+    expect(buildingCheck.ok).toBe(false);
+    expect(buildingCheck.reason).toContain('建築');
+
+    const followerTile = tileIndexAtAngle(sim.state.followers[0].angle);
+    const followerCheck = sim.canShapeTerrain('flood', followerTile);
+    expect(followerCheck.ok).toBe(false);
+    expect(followerCheck.reason).toContain('信徒');
+    expect(sim.state.resources.faith).toBeCloseTo(faithAfterFlood, 5);
+
+    const poorTile = sim.state.tiles.find(
+      (tile) =>
+        tile.index !== grass.index &&
+        tile.terrain !== TerrainType.Water &&
+        tile.buildingId === null &&
+        !sim.state.followers.some((follower) => tileIndexAtAngle(follower.angle) === tile.index),
+    );
+    expect(poorTile).toBeDefined();
+    if (poorTile) {
+      sim.state.resources.faith = 2;
+      const poor = sim.shapeTerrain('flood', poorTile.index);
+      expect(poor.ok).toBe(false);
+      expect(poor.reason).toContain('信仰不足');
+      expect(sim.state.resources.faith).toBe(2);
+    }
   });
 
   it('cannot build on water, rock or occupied tiles, or without enough faith', () => {

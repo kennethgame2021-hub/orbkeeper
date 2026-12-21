@@ -763,96 +763,6 @@ button {
   line-height: 1.4;
 }
 
-.altar-jump {
-  position: absolute;
-  top: calc(96px + env(safe-area-inset-top, 0px));
-  left: calc(18px + env(safe-area-inset-left, 0px));
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  width: 56px;
-  padding: 7px 4px 6px;
-  border-radius: 19px;
-  color: var(--teal-deep);
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  animation: altar-breathe 3.2s ease-in-out infinite;
-  transition:
-    transform 0.16s ease,
-    border-color 0.18s ease;
-}
-
-.altar-jump:hover {
-  border-color: rgba(31, 157, 146, 0.42);
-  transform: scale(1.06);
-}
-
-.altar-jump:active {
-  transform: scale(0.95);
-}
-
-.altar-jump:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-
-.altar-jump-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: #ffffff;
-  background: linear-gradient(180deg, #8fe9df, #2f9d94);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 4px 10px rgba(31, 157, 146, 0.28);
-}
-
-.altar-jump-icon svg {
-  width: 19px;
-  height: 19px;
-}
-
-.altar-jump-icon::after {
-  content: '';
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid #fffaf0;
-  border-radius: 50%;
-  background: #ffd27a;
-  box-shadow: 0 0 0 2px rgba(255, 210, 122, 0.25);
-}
-
-.altar-jump-label {
-  font-size: 10.5px;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.08em;
-  color: var(--ink);
-}
-
-@keyframes altar-breathe {
-  0%,
-  100% {
-    box-shadow:
-      0 12px 32px rgba(30, 70, 75, 0.16),
-      0 2px 6px rgba(30, 70, 75, 0.08);
-  }
-  50% {
-    box-shadow:
-      0 12px 32px rgba(30, 70, 75, 0.16),
-      0 0 0 5px rgba(255, 210, 122, 0.22);
-  }
-}
-
 .hint-pill {
   position: absolute;
   bottom: calc(98px + env(safe-area-inset-bottom, 0px));
@@ -1052,6 +962,115 @@ button {
 
 .build-card.is-locked .build-desc {
   display: none;
+}
+
+.tray-terrain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(31, 90, 86, 0.16);
+}
+
+.tray-terrain-label {
+  flex: none;
+  padding-left: 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--teal-deep);
+  white-space: nowrap;
+}
+
+.terrain-grid {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.terrain-btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1.5px solid rgba(31, 90, 86, 0.1);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.15s ease;
+}
+
+.terrain-btn:hover {
+  border-color: rgba(31, 157, 146, 0.4);
+  background: #ffffff;
+}
+
+.terrain-btn:active {
+  transform: scale(0.985);
+}
+
+.terrain-btn.is-active {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  box-shadow: 0 0 0 2px rgba(31, 157, 146, 0.14);
+}
+
+.terrain-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+}
+
+.terrain-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.terrain-btn[data-terrain='reclaim'] .terrain-icon {
+  background: linear-gradient(180deg, #d7f3a8, #8bcf6e);
+  color: #2e6b22;
+}
+
+.terrain-btn[data-terrain='flood'] .terrain-icon {
+  background: linear-gradient(180deg, #b7e4fb, #5fb2e8);
+  color: #1b5d94;
+}
+
+.terrain-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.terrain-cost {
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #b87412;
+}
+
+.terrain-btn.is-unaffordable .terrain-cost {
+  color: #c55743;
+}
+
+.terrain-btn.is-unaffordable .terrain-icon {
+  opacity: 0.55;
 }
 
 .dock {
@@ -1750,38 +1769,6 @@ noscript {
     padding: 10px;
   }
 
-  .altar-jump {
-    top: 50%;
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    gap: 2px;
-    width: 48px;
-    padding: 6px 3px 5px;
-    border-radius: 16px;
-    transform: translateY(-50%);
-  }
-
-  .altar-jump:hover {
-    transform: translateY(-50%) scale(1.06);
-  }
-
-  .altar-jump:active {
-    transform: translateY(-50%) scale(0.95);
-  }
-
-  .altar-jump-icon {
-    width: 29px;
-    height: 29px;
-  }
-
-  .altar-jump-icon svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .altar-jump-label {
-    font-size: 9.5px;
-  }
-
   .info-card {
     right: calc(10px + env(safe-area-inset-right, 0px));
     bottom: calc(84px + env(safe-area-inset-bottom, 0px));
@@ -1932,6 +1919,42 @@ noscript {
   }
 
   .build-desc {
+    font-size: 9px;
+  }
+
+  .tray-terrain {
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .tray-terrain-label {
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+  }
+
+  .terrain-btn {
+    gap: 5px;
+    padding: 5px 6px;
+    border-radius: 11px;
+  }
+
+  .terrain-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+  }
+
+  .terrain-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .terrain-name {
+    font-size: 11px;
+  }
+
+  .terrain-cost {
     font-size: 9px;
   }
 
@@ -2176,29 +2199,6 @@ noscript {
     font-size: 9.5px;
   }
 
-  .altar-jump {
-    top: calc(62px + env(safe-area-inset-top, 0px));
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    gap: 1px;
-    width: 44px;
-    padding: 4px 3px;
-    border-radius: 14px;
-  }
-
-  .altar-jump-icon {
-    width: 26px;
-    height: 26px;
-  }
-
-  .altar-jump-icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .altar-jump-label {
-    font-size: 8.5px;
-  }
-
   .info-card {
     bottom: calc(104px + env(safe-area-inset-bottom, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
@@ -2316,8 +2316,7 @@ noscript {
 
 @media (prefers-reduced-motion: reduce) {
   .boot-orb,
-  .toast,
-  .altar-jump {
+  .toast {
     animation: none;
   }
 
@@ -2331,6 +2330,7 @@ noscript {
   .icon-btn,
   .tool-btn,
   .build-card,
+  .terrain-btn,
   .menu-btn {
     transition: none;
   }

@@ -3,6 +3,8 @@ import { BUILDABLE_TYPES, BUILDING_DEFS } from '../entities/buildings';
 import type { BuildingType } from '../entities/buildings';
 import { POWER_DEFS, POWER_TYPES } from '../powers/powers';
 import type { PowerType } from '../powers/powers';
+import { TERRAIN_ACTIONS, TERRAIN_ACTION_DEFS } from '../world/terrain';
+import type { TerrainAction } from '../world/terrain';
 import { ICONS } from './icons';
 
 export interface HudResources {
@@ -55,7 +57,6 @@ export interface HudActions {
   onToggleBuildTray(): void;
   onZoomIn(): void;
   onZoomOut(): void;
-  onFocusAltar(): void;
   onResetView(): void;
   onToggleMute(): void;
   onOpenMenu(): void;
@@ -85,6 +86,10 @@ function isPowerType(value: string | undefined): value is PowerType {
 
 function isBuildingType(value: string | undefined): value is BuildingType {
   return value !== undefined && (BUILDABLE_TYPES as string[]).includes(value);
+}
+
+function isTerrainAction(value: string | undefined): value is TerrainAction {
+  return value !== undefined && (TERRAIN_ACTIONS as string[]).includes(value);
 }
 
 export class Hud {
@@ -378,6 +383,15 @@ export class Hud {
       </button>`;
     }).join('');
 
+    const terrainButtons = TERRAIN_ACTIONS.map((action) => {
+      const def = TERRAIN_ACTION_DEFS[action];
+      return `<button type="button" class="terrain-btn" data-terrain="${action}" title="${def.description}">
+        <span class="terrain-icon" aria-hidden="true">${ICONS[action]}</span>
+        <span class="terrain-name">${def.name}</span>
+        <span class="terrain-cost" data-terrain-cost="${action}">${def.cost} 信仰</span>
+      </button>`;
+    }).join('');
+
     return `
       <header class="hud-top">
         <div class="brand panel">
@@ -450,19 +464,18 @@ export class Hud {
         </div>
       </aside>
 
-      <button type="button" class="altar-jump panel" data-action="focus-altar" aria-label="回到神壇" title="回到神壇並查看升級">
-        <span class="altar-jump-icon" aria-hidden="true">${ICONS.altar}</span>
-        <span class="altar-jump-label">神壇</span>
-      </button>
-
       <div class="hint-pill" data-hint></div>
 
       <section class="build-tray panel" data-tray aria-label="建造選單">
         <div class="tray-head">
           <span class="tray-title">建造</span>
-          <span class="tray-note">選擇建築後，點擊星球上可建造的草地放置</span>
+          <span class="tray-note">選擇建築或地形改造後，點擊星球上放置</span>
         </div>
         <div class="tray-grid">${trayCards}</div>
+        <div class="tray-terrain">
+          <span class="tray-terrain-label">地形改造</span>
+          <div class="terrain-grid">${terrainButtons}</div>
+        </div>
       </section>
 
       <nav class="dock panel" aria-label="神蹟與建造工具">
@@ -558,6 +571,16 @@ export class Hud {
       }
       button.classList.toggle('is-unaffordable', this.resources.mana < POWER_DEFS[type].cost);
     }
+    for (const action of TERRAIN_ACTIONS) {
+      const button = this.tray.querySelector<HTMLButtonElement>(`[data-terrain="${action}"]`);
+      if (!button) {
+        continue;
+      }
+      button.classList.toggle(
+        'is-unaffordable',
+        this.resources.faith + 1e-6 < TERRAIN_ACTION_DEFS[action].cost,
+      );
+    }
   }
 
   private updateToolStates(): void {
@@ -583,16 +606,28 @@ export class Hud {
         this.currentTool.kind === 'build' && value === this.currentTool.building;
       button.classList.toggle('is-active', active);
     });
+
+    const terrainButtons = this.tray.querySelectorAll<HTMLButtonElement>('[data-terrain]');
+    terrainButtons.forEach((button) => {
+      const value = button.dataset.terrain;
+      const active =
+        this.currentTool.kind === 'terrain' && value === this.currentTool.action;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
   }
 
   private updateHint(): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     let text: string;
     if (this.trayOpen && this.currentTool.kind !== 'build') {
-      text = '選擇想建造的建築 · 點選「移動」或再次點擊「建造」可收起';
+      text = '選擇建築或地形改造 · 點選「移動」或再次點擊「建造」可收起';
     } else if (this.currentTool.kind === 'build') {
       const def = BUILDING_DEFS[this.currentTool.building];
       text = `${def.name}：點擊可建造的草地放置（${def.cost} 信仰）· 點選「移動」可取消`;
+    } else if (this.currentTool.kind === 'terrain') {
+      const def = TERRAIN_ACTION_DEFS[this.currentTool.action];
+      text = `${def.name}：${def.hint}（${def.cost} 信仰）· 點選「移動」可取消`;
     } else if (this.currentTool.kind === 'power') {
       const def = POWER_DEFS[this.currentTool.power];
       if (def.gesture === 'point') {
@@ -681,6 +716,15 @@ export class Hud {
       return;
     }
 
+    const terrainButton = target.closest<HTMLButtonElement>('[data-terrain]');
+    if (terrainButton) {
+      const value = terrainButton.dataset.terrain;
+      if (isTerrainAction(value)) {
+        this.actions.onSelectTool({ kind: 'terrain', action: value });
+      }
+      return;
+    }
+
     const actionButton = target.closest<HTMLButtonElement>('[data-action]');
     if (actionButton) {
       switch (actionButton.dataset.action) {
@@ -689,9 +733,6 @@ export class Hud {
           break;
         case 'zoom-out':
           this.actions.onZoomOut();
-          break;
-        case 'focus-altar':
-          this.actions.onFocusAltar();
           break;
         case 'reset-view':
           this.actions.onResetView();

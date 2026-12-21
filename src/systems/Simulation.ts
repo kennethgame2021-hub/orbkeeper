@@ -13,7 +13,9 @@ import {
   SUN_REWARD_TTL,
 } from '../powers/rewards';
 import type { SunReward } from '../powers/rewards';
-import { tileCenterAngle, wrapPositive } from '../world/arc';
+import { tileCenterAngle, tileIndexAtAngle, wrapPositive } from '../world/arc';
+import { TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
+import type { TerrainAction } from '../world/terrain';
 import { World } from '../world/World';
 import { createInitialState } from './GameState';
 import type { GameState } from './GameState';
@@ -83,7 +85,7 @@ export class Simulation implements SimulationContext {
     const worshipers = this.followers.countWorshipers(altar?.id ?? null);
 
     if (altar && worshipers > 0) {
-      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.7);
+      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.15);
       this.resources.addFaith(rate * worshipers * dt);
     }
 
@@ -149,6 +151,89 @@ export class Simulation implements SimulationContext {
     );
     this.emit({ type: 'sound', name: 'eat' });
     return reward;
+  }
+
+  canShapeTerrain(action: TerrainAction, tileIndex: number): { ok: boolean; reason: string } {
+    const def = TERRAIN_ACTION_DEFS[action];
+    const tile = this.world.getTile(tileIndex);
+    if (action === 'reclaim') {
+      if (tile.terrain !== TerrainType.Water) {
+        return { ok: false, reason: '這裡不是水域，只能填海成陸' };
+      }
+    } else {
+      if (tile.terrain === TerrainType.Water) {
+        return { ok: false, reason: '這裡已經是水域' };
+      }
+      if (tile.buildingId !== null) {
+        return { ok: false, reason: '這裡有建築，無法造湖' };
+      }
+      if (
+        this.state.followers.some(
+          (follower) => tileIndexAtAngle(follower.angle) === tile.index,
+        )
+      ) {
+        return { ok: false, reason: '有信徒站在這裡，無法造湖' };
+      }
+    }
+    if (this.state.resources.faith + 1e-6 < def.cost) {
+      return { ok: false, reason: `信仰不足（需要 ${def.cost}）` };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  shapeTerrain(action: TerrainAction, tileIndex: number): { ok: boolean; reason: string } {
+    const def = TERRAIN_ACTION_DEFS[action];
+    const check = this.canShapeTerrain(action, tileIndex);
+    if (!check.ok) {
+      return check;
+    }
+    if (!this.resources.spendFaith(def.cost)) {
+      return { ok: false, reason: `信仰不足（需要 ${def.cost}）` };
+    }
+    const tile = this.world.getTile(tileIndex);
+    const changed = action === 'reclaim' ? this.world.reclaim(tile) : this.world.flood(tile);
+    if (!changed) {
+      this.resources.addFaith(def.cost);
+      return { ok: false, reason: '地形無法改變' };
+    }
+
+    const center = tileCenterAngle(tile.index);
+    const altitude = tile.height + 16;
+    const point = this.view.surfacePoint(center, altitude);
+    this.particles.addRing(
+      point.x,
+      point.y,
+      def.accent,
+      Math.max(24, 42 * this.view.zoom),
+      3.5,
+      0.75,
+    );
+    if (action === 'reclaim') {
+      this.particles.burst(point.x, point.y, {
+        count: 16,
+        colors: ['#d7f39a', '#fff1c2', '#8fd46a', '#ffe08a'],
+        speed: [35, 115],
+        size: [3, 6],
+        life: [0.45, 0.9],
+        gravity: 70,
+        kind: 'star',
+      });
+      this.addFloatingText('填海成陸', center, altitude + 46, '#c8ee9a', 17);
+      this.emit({ type: 'sound', name: 'reclaim' });
+    } else {
+      this.particles.burst(point.x, point.y, {
+        count: 18,
+        colors: ['#bfe8ff', '#7fc9f2', '#e8f8ff', '#9adcf8'],
+        speed: [40, 130],
+        size: [3, 6],
+        life: [0.45, 0.95],
+        gravity: 210,
+        kind: 'drop',
+      });
+      this.addFloatingText('化為湖水', center, altitude + 46, '#bfeaff', 17);
+      this.emit({ type: 'sound', name: 'flood' });
+    }
+    return { ok: true, reason: '' };
   }
 
   debugSpawnFollower(): Follower {

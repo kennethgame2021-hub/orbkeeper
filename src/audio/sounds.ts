@@ -8,6 +8,8 @@ export type SoundName =
   | 'eat'
   | 'lightning'
   | 'bless'
+  | 'reclaim'
+  | 'flood'
   | 'wish'
   | 'harvest'
   | 'build'

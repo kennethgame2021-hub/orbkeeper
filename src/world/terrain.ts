@@ -44,7 +44,7 @@ export const TERRAIN_INFO: Record<TerrainType, TerrainInfo> = {
   [TerrainType.Water]: {
     type: TerrainType.Water,
     label: '靜水湖',
-    description: '清涼的湖水，無法建造；雨後會映著天光。',
+    description: '清涼的湖水，無法建造；雨後會映著天光。可用建造選單的「填海」化為草地。',
     color: '#2f93d6',
     accent: '#9adcf8',
     earth: '#5f4c3e',
@@ -104,6 +104,41 @@ export const PLANT_LABELS: Record<PlantType, string> = {
   flower: '野花',
   tree: '小樹',
 };
+
+export type TerrainAction = 'reclaim' | 'flood';
+
+export interface TerrainActionDef {
+  action: TerrainAction;
+  name: string;
+  description: string;
+  hint: string;
+  cost: number;
+  color: string;
+  accent: string;
+}
+
+export const TERRAIN_ACTION_DEFS: Record<TerrainAction, TerrainActionDef> = {
+  reclaim: {
+    action: 'reclaim',
+    name: '填海',
+    description: '把水域化為可建造的草地（12 信仰）',
+    hint: '點擊水域化為可建造的草地',
+    cost: 12,
+    color: '#5fbd58',
+    accent: '#a8e86f',
+  },
+  flood: {
+    action: 'flood',
+    name: '造湖',
+    description: '把陸地化為湖水（6 信仰）；有建築或信徒時不可',
+    hint: '點擊陸地化為湖水（有建築或信徒時不可）',
+    cost: 6,
+    color: '#2f93d6',
+    accent: '#9adcf8',
+  },
+};
+
+export const TERRAIN_ACTIONS: TerrainAction[] = ['reclaim', 'flood'];
 
 export const DEFAULT_WORLD_SEED = 20261221;
 

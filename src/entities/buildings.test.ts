@@ -48,8 +48,8 @@ describe('buildings: unlocks and upgrades', () => {
     expect(getUpgradeCost(farm, 1)).toBe(26);
     expect(getUpgradeCost(farm, 2)).toBe(50);
     expect(getUpgradeCost(farm, 3)).toBeNull();
-    expect(levelValue(farm.harvestFaith, 3, 0)).toBe(18);
-    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(18);
+    expect(levelValue(farm.harvestFaith, 3, 0)).toBe(15);
+    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(15);
     expect(levelValue(undefined, 1, 7)).toBe(7);
   });
 

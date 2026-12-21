@@ -94,6 +94,16 @@ export class AudioSynth {
         this.tone(1108.73, start + 0.16, 0.65, 'sine', 0.055);
         this.tone(1318.51, start + 0.24, 0.75, 'sine', 0.05);
         break;
+      case 'reclaim':
+        this.tone(196, start, 0.18, 'triangle', 0.11, 130);
+        this.noise(start, 0.24, 'lowpass', 900, 0.09, 300);
+        this.tone(392, start + 0.16, 0.28, 'sine', 0.055, 523.25);
+        break;
+      case 'flood':
+        this.noise(start, 0.5, 'bandpass', 800, 0.1, 300);
+        this.tone(349.23, start + 0.05, 0.3, 'sine', 0.055, 220);
+        this.tone(440, start + 0.18, 0.32, 'sine', 0.04, 330);
+        break;
       case 'wish':
         this.tone(880, start, 0.12, 'sine', 0.075, 1046.5);
         this.tone(1318.51, start + 0.09, 0.2, 'sine', 0.065);

@@ -597,7 +597,7 @@ export class FollowerSystem {
       return false;
     }
     follower.wish = null;
-    follower.wishCooldown = 22 + this.ctx.random() * 12;
+    follower.wishCooldown = 34 + this.ctx.random() * 16;
     this.ctx.addFaith(WISH_REWARD, 'wish');
     this.ctx.state.stats.wishesFulfilled += 1;
 

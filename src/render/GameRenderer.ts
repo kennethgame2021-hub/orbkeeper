@@ -18,7 +18,7 @@ import {
   wrapAngle,
   wrapPositive,
 } from '../world/arc';
-import { TERRAIN_INFO, TerrainType } from '../world/terrain';
+import { TERRAIN_ACTION_DEFS, TERRAIN_INFO, TerrainType } from '../world/terrain';
 import type { Tile } from '../world/terrain';
 
 export interface RenderState {
@@ -1521,6 +1521,61 @@ export class GameRenderer {
       return;
     }
     if (preview.kind === 'build') {
+      return;
+    }
+    if (preview.kind === 'terrain') {
+      const action = preview.terrainAction;
+      if (!action) {
+        return;
+      }
+      const terrainDef = TERRAIN_ACTION_DEFS[action];
+      const color = preview.valid ? terrainDef.color : '#ef7c6b';
+      const pulse = 0.7 + 0.3 * Math.sin(time * 4);
+      const zoom = this.view.zoom;
+      this.drawArcBand(
+        ctx,
+        sim,
+        preview.angle,
+        TILE_ANGLE * 0.5,
+        rgba(color, 0.2 + 0.08 * pulse),
+        rgba(color, 0.92),
+        Math.max(2, 3 * zoom),
+        5,
+        20,
+        !preview.valid,
+      );
+      const t = this.view.localTransform(preview.angle, sim.world.heightAtAngle(preview.angle));
+      ctx.save();
+      ctx.translate(t.x, t.y - 44 * zoom);
+      const badgeRadius = Math.max(12, 16 * zoom);
+      ctx.fillStyle = rgba(terrainDef.color, preview.valid ? 0.94 : 0.5);
+      ctx.beginPath();
+      ctx.arc(0, 0, badgeRadius, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const arrow = badgeRadius * 0.48;
+      ctx.beginPath();
+      if (action === 'reclaim') {
+        ctx.moveTo(0, arrow);
+        ctx.lineTo(0, -arrow);
+        ctx.moveTo(-arrow * 0.75, -arrow * 0.25);
+        ctx.lineTo(0, -arrow);
+        ctx.lineTo(arrow * 0.75, -arrow * 0.25);
+      } else {
+        ctx.moveTo(0, -arrow);
+        ctx.lineTo(0, arrow);
+        ctx.moveTo(-arrow * 0.75, arrow * 0.25);
+        ctx.lineTo(0, arrow);
+        ctx.lineTo(arrow * 0.75, arrow * 0.25);
+      }
+      ctx.stroke();
+      ctx.restore();
       return;
     }
     const power = preview.powerType;

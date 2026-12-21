@@ -3,13 +3,12 @@ import { GameLoop } from './GameLoop';
 import { InputRouter } from './InputRouter';
 import type { SurfacePointer, SurfaceToolHandler } from './InputRouter';
 import { PlanetViewController } from './PlanetViewController';
-import { isBuildTool, isPowerTool } from './tools';
+import { isBuildTool, isPowerTool, isTerrainTool } from './tools';
 import type { Selection, Tool, ToolPreview } from './tools';
 import { AudioSynth } from '../audio/AudioSynth';
 import {
   BUILDABLE_TYPES,
   BUILDING_DEFS,
-  getAltar,
   getPopulationCap,
   getUnlockStatus,
   getUpgradeCost,
@@ -42,6 +41,7 @@ import { Hud } from '../ui/Hud';
 import type { DebugStats, HudActions, HudResources, InfoView, TrayCardState } from '../ui/Hud';
 import { tileCenterAngle, tileIndexAtAngle, wrapPositive } from '../world/arc';
 import { DEFAULT_WORLD_SEED, PLANT_LABELS, TERRAIN_INFO } from '../world/terrain';
+import type { TerrainAction } from '../world/terrain';
 
 const BUILDING_SWATCHES: Record<BuildingType, string> = {
   altar: 'linear-gradient(140deg, #9fe9df, #2f9d94)',
@@ -93,7 +93,6 @@ export class Game {
     onToggleBuildTray: () => this.toggleBuildTray(),
     onZoomIn: () => this.zoomBy(1.22),
     onZoomOut: () => this.zoomBy(0.82),
-    onFocusAltar: () => this.focusAltar(),
     onResetView: () => {
       this.view.resetView();
       this.audio.play('ui');
@@ -185,7 +184,7 @@ export class Game {
     } else if (this.saveManager.lastError) {
       this.hud.toast('本機存檔讀取失敗，已開始新世界', 'warn');
     } else {
-      this.hud.toast('歡迎，牧語者！中間的水晶祭台就是神壇，左側按鈕可隨時回去', 'info');
+      this.hud.toast('歡迎，牧語者！中間的青色水晶祭台就是神壇，上方有「神壇」標示', 'info');
     }
   }
 
@@ -298,27 +297,6 @@ export class Game {
     this.audio.play('ui');
   }
 
-  private focusAltar(): void {
-    const altar = getAltar(this.simulation.state.buildings);
-    if (!altar) {
-      this.hud.toast('目前世界裡沒有神壇', 'warn');
-      return;
-    }
-    if (this.activeTool.kind !== 'move' || this.trayOpen) {
-      this.selectTool({ kind: 'move' });
-    } else {
-      this.audio.play('ui');
-    }
-    this.view.focusAngle(tileCenterAngle(altar.tileIndex), 1);
-    this.selection = { kind: 'building', buildingId: altar.id };
-    this.currentInfoSource = this.selectionToSource(this.selection);
-    this.hover = null;
-    this.hoverKey = '';
-    this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
-    this.hud.toast(`已回到神壇（Lv.${altar.level}）`, 'info');
-    this.refreshHud(true);
-  }
-
   private toggleMute(): void {
     const next = !this.simulation.state.settings.muted;
     this.simulation.state.settings.muted = next;
@@ -398,6 +376,15 @@ export class Game {
       this.selectTool({ kind: 'move' });
       return;
     }
+    if (
+      tool.kind === 'terrain' &&
+      this.activeTool.kind === 'terrain' &&
+      this.activeTool.action === tool.action &&
+      !this.trayOpen
+    ) {
+      this.selectTool({ kind: 'move' });
+      return;
+    }
     if (tool.kind === 'build') {
       const unlock = getUnlockStatus(tool.building, this.simulation.state);
       if (!unlock.unlocked) {
@@ -460,7 +447,43 @@ export class Game {
     if (tool.kind === 'power') {
       return this.createPowerHandler(tool.power);
     }
+    if (tool.kind === 'terrain') {
+      return this.createTerrainHandler(tool.action);
+    }
     return this.createBuildHandler(tool.building);
+  }
+
+  private createTerrainHandler(action: TerrainAction): SurfaceToolHandler {
+    return {
+      onStart: (pointer: SurfacePointer) => {
+        if (this.tryCollectRewardAt(pointer.clientX, pointer.clientY)) {
+          this.preview = null;
+          return;
+        }
+        const angle = this.clientXToAngle(pointer.clientX);
+        const tileIndex = tileIndexAtAngle(angle);
+        const result = this.simulation.shapeTerrain(action, tileIndex);
+        if (result.ok) {
+          this.preview = null;
+          this.hoverKey = '';
+          this.refreshHud(true);
+        } else {
+          this.hud.toast(result.reason, 'warn');
+          this.audio.play('error');
+          this.preview = this.terrainPreview(action, tileIndex);
+        }
+      },
+      onMove: (pointer: SurfacePointer) => {
+        const angle = this.clientXToAngle(pointer.clientX);
+        this.preview = this.terrainPreview(action, tileIndexAtAngle(angle));
+      },
+      onEnd: () => {
+        this.preview = null;
+      },
+      onCancel: () => {
+        this.preview = null;
+      },
+    };
   }
 
   private createPowerHandler(power: PowerType): SurfaceToolHandler {
@@ -604,6 +627,19 @@ export class Game {
     };
   }
 
+  private terrainPreview(action: TerrainAction, tileIndex: number): ToolPreview {
+    const check = this.simulation.canShapeTerrain(action, tileIndex);
+    return {
+      kind: 'terrain',
+      angle: tileCenterAngle(tileIndex),
+      tileIndex,
+      terrainAction: action,
+      radiusTiles: 0.5,
+      valid: check.ok,
+      reason: check.reason,
+    };
+  }
+
   private handleHover = (clientX: number, clientY: number, pointerType: string): void => {
     const local = this.clientToLocal(clientX, clientY);
     if (this.activeTool.kind !== 'move') {
@@ -611,11 +647,14 @@ export class Game {
         return;
       }
       const angle = this.view.screenToAngle(local.x);
+      const tileIndex = tileIndexAtAngle(angle);
       this.preview = isPowerTool(this.activeTool)
         ? this.powerPreview(this.activeTool.power, angle)
         : isBuildTool(this.activeTool)
-          ? this.buildPreview(this.activeTool.building, tileIndexAtAngle(angle))
-          : null;
+          ? this.buildPreview(this.activeTool.building, tileIndex)
+          : isTerrainTool(this.activeTool)
+            ? this.terrainPreview(this.activeTool.action, tileIndex)
+            : null;
       return;
     }
 
@@ -910,7 +949,7 @@ export class Game {
         const worshipers = sim.followers.countWorshipers(building.id);
         const slots = levelValue(def.worshipSlots, building.level, 2);
         const faithRate =
-          levelValue(def.faithPerWorshipper, building.level, 0.7) * worshipers;
+          levelValue(def.faithPerWorshipper, building.level, 0.15) * worshipers;
         const manaRate =
           levelValue(def.manaPerWorshipper, building.level, 0.22) * worshipers;
         stats = [
@@ -923,7 +962,7 @@ export class Game {
         const active = sim.buildings.getActiveWorkers(building.id).length;
         const assigned = sim.buildings.getAssignedWorkers(building.id).length;
         const slots = levelValue(def.workerSlots, building.level, 1);
-        const baseYield = levelValue(def.harvestFaith, building.level, 9);
+        const baseYield = levelValue(def.harvestFaith, building.level, 8);
         const bonus = sim.buildings.getHarvestBonusAt(center);
         const yieldAmount = Math.round(baseYield * (1 + bonus));
         stats = [
@@ -1163,6 +1202,14 @@ export class Game {
     }
     if (key === '`') {
       this.setDebugVisible(!this.debugVisible);
+      return;
+    }
+    if (key === '5') {
+      this.selectTool({ kind: 'terrain', action: 'reclaim' });
+      return;
+    }
+    if (key === '6') {
+      this.selectTool({ kind: 'terrain', action: 'flood' });
       return;
     }
     const powerShortcut: Record<string, PowerType> = {
