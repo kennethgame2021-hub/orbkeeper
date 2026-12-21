@@ -628,6 +628,96 @@ button {
   cursor: default;
 }
 
+.info-card.info-card--building,
+.info-card.info-card--follower {
+  width: 248px;
+  padding: 10px 12px 11px;
+  border-radius: 17px;
+}
+
+.info-card--building .info-head,
+.info-card--follower .info-head {
+  margin-bottom: 6px;
+}
+
+.info-card--building .info-eyebrow,
+.info-card--follower .info-eyebrow {
+  font-size: 8px;
+  letter-spacing: 0.16em;
+}
+
+.info-card--building .info-badge,
+.info-card--follower .info-badge {
+  padding: 3px 8px;
+  font-size: 9px;
+}
+
+.info-card--building .info-main,
+.info-card--follower .info-main {
+  gap: 8px;
+}
+
+.info-card--building .info-swatch,
+.info-card--follower .info-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+}
+
+.info-card--building .info-title,
+.info-card--follower .info-title {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.info-card--building .info-subtitle,
+.info-card--follower .info-subtitle {
+  margin-top: 1px;
+  font-size: 9.5px;
+}
+
+.info-card--building .info-desc,
+.info-card--follower .info-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.42;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.info-card--building .info-stats,
+.info-card--follower .info-stats {
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.info-card--building .info-stat,
+.info-card--follower .info-stat {
+  padding: 4px 7px 5px;
+  border-radius: 8px;
+}
+
+.info-card--building .info-stat-label,
+.info-card--follower .info-stat-label {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.info-card--building .info-stat-value,
+.info-card--follower .info-stat-value {
+  margin-top: 1px;
+  font-size: 11px;
+}
+
+.info-card--building .upgrade-btn {
+  margin-top: 7px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+}
+
 .hint-pill {
   position: absolute;
   bottom: calc(98px + env(safe-area-inset-bottom, 0px));
@@ -1519,6 +1609,63 @@ noscript {
     border-radius: 9px;
   }
 
+  .info-card.info-card--building,
+  .info-card.info-card--follower {
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    width: auto;
+    padding: 9px 11px 10px;
+    border-radius: 15px;
+  }
+
+  .info-card--building .info-head,
+  .info-card--follower .info-head {
+    margin-bottom: 5px;
+  }
+
+  .info-card--building .info-title,
+  .info-card--follower .info-title {
+    font-size: 14.5px;
+  }
+
+  .info-card--building .info-desc,
+  .info-card--follower .info-desc {
+    margin-top: 5px;
+    font-size: 10px;
+    line-height: 1.38;
+    -webkit-line-clamp: 2;
+  }
+
+  .info-card--building .info-stats,
+  .info-card--follower .info-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .info-card--building .info-stat,
+  .info-card--follower .info-stat {
+    padding: 4px 6px 5px;
+    border-radius: 8px;
+  }
+
+  .info-card--building .info-stat-label,
+  .info-card--follower .info-stat-label {
+    font-size: 7.5px;
+    letter-spacing: 0.04em;
+  }
+
+  .info-card--building .info-stat-value,
+  .info-card--follower .info-stat-value {
+    font-size: 10px;
+  }
+
+  .info-card--building .upgrade-btn {
+    margin-top: 6px;
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+
   .hint-pill {
     bottom: calc(82px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 20px);
@@ -1845,6 +1992,23 @@ noscript {
     margin-top: 7px;
     padding: 7px 8px;
     font-size: 11px;
+  }
+
+  .info-card.info-card--building,
+  .info-card.info-card--follower {
+    width: 228px;
+    padding: 8px 10px 9px;
+  }
+
+  .info-card--building .info-desc,
+  .info-card--follower .info-desc {
+    display: none;
+  }
+
+  .info-card--building .info-stats,
+  .info-card--follower .info-stats {
+    gap: 4px;
+    margin-top: 6px;
   }
 
   .build-tray {

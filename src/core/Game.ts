@@ -366,6 +366,15 @@ export class Game {
   }
 
   private selectTool(tool: Tool): void {
+    if (
+      tool.kind === 'power' &&
+      this.activeTool.kind === 'power' &&
+      this.activeTool.power === tool.power &&
+      !this.trayOpen
+    ) {
+      this.selectTool({ kind: 'move' });
+      return;
+    }
     if (tool.kind === 'build') {
       const unlock = getUnlockStatus(tool.building, this.simulation.state);
       if (!unlock.unlocked) {

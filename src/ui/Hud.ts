@@ -248,6 +248,9 @@ export class Hud {
     const hasInfo = view !== null;
     this.element.classList.toggle('has-info', hasInfo);
     this.infoCard.classList.toggle('is-empty', !hasInfo);
+    this.infoCard.classList.toggle('info-card--tile', view?.kind === 'tile');
+    this.infoCard.classList.toggle('info-card--building', view?.kind === 'building');
+    this.infoCard.classList.toggle('info-card--follower', view?.kind === 'follower');
     this.infoEmpty.hidden = hasInfo;
     this.infoContent.hidden = !hasInfo;
     if (!view) {
@@ -587,9 +590,9 @@ export class Hud {
     } else if (this.currentTool.kind === 'power') {
       const def = POWER_DEFS[this.currentTool.power];
       if (def.gesture === 'point') {
-        text = `${def.name}：點擊星球召來落雷（消耗 ${def.cost} 魔力）· 信徒會逃跑，岩層會被淨化`;
+        text = `${def.name}：點擊星球落雷（${def.cost} 魔力）· 再按一次取消`;
       } else {
-        text = `${def.name}：點擊或拖曳星球施放（消耗 ${def.cost} 魔力）· 完成信徒願望可獲得信仰`;
+        text = `${def.name}：點擊或拖曳星球施放（${def.cost} 魔力）· 再按一次取消`;
       }
     } else if (coarse) {
       text = '單指拖曳星球 · 拖曳信徒搬移或指派 · 雙指縮放';
