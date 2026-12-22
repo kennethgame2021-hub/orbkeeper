@@ -10,6 +10,7 @@ import {
 import { Simulation } from './Simulation';
 import type { SimEvent, SimViewport } from './SimContext';
 import { INITIAL_FAITH } from './GameState';
+import { BASE_MANA_REGEN, SUN_MANA_REGEN } from './ResourceSystem';
 import {
   SUN_REWARD_COOLDOWN,
   SUN_REWARD_FAITH,
@@ -36,6 +37,16 @@ function advance(sim: Simulation, seconds: number, step = 0.05): void {
   const iterations = Math.ceil(seconds / step);
   for (let index = 0; index < iterations; index += 1) {
     sim.update(step);
+  }
+}
+
+function parkFollowers(sim: Simulation): void {
+  for (const follower of sim.state.followers) {
+    follower.state = FollowerState.Cheer;
+    follower.stateTimer = 999;
+    follower.arrived = true;
+    follower.targetAngle = null;
+    follower.sunJoy = 0;
   }
 }
 
@@ -69,7 +80,7 @@ describe('simulation: resources, wishes and powers', () => {
     expect(sim.state.stats.wishesFulfilled).toBe(3);
 
     expect(sim.state.resources.faith).toBeCloseTo(INITIAL_FAITH + 3 * WISH_REWARD, 5);
-    expect(WISH_REWARD).toBe(3);
+    expect(WISH_REWARD).toBe(2);
     for (const follower of sim.state.followers) {
       expect(follower.wish).toBeNull();
       expect(follower.wishCooldown).toBeGreaterThanOrEqual(WISH_COOLDOWN_MIN);
@@ -98,7 +109,7 @@ describe('simulation: resources, wishes and powers', () => {
     expect(reward.faith).toBe(SUN_REWARD_FAITH);
     expect(reward.mana).toBe(SUN_REWARD_MANA);
     expect(reward.faith).toBe(1);
-    expect(reward.mana).toBe(2);
+    expect(reward.mana).toBe(1);
     const faithBefore = sim.state.resources.faith;
     sim.state.resources.mana = 10;
     const collected = sim.collectReward(reward.id);
@@ -156,20 +167,50 @@ describe('simulation: resources, wishes and powers', () => {
     expect(events.some((event) => event.type === 'sound' && event.name === 'error')).toBe(true);
   });
 
-  it('regenerates mana over time and with sunlight', () => {
+  it('regenerates mana slowly over time and slightly faster with sunlight', () => {
     const { sim } = createSim();
+    parkFollowers(sim);
     sim.state.resources.mana = 10;
     advance(sim, 5);
     const baseGain = sim.state.resources.mana - 10;
-    expect(baseGain).toBeGreaterThan(8);
-    expect(baseGain).toBeLessThan(12);
+    expect(baseGain).toBeCloseTo(BASE_MANA_REGEN * 5, 1);
+    expect(baseGain).toBeLessThan(2.2);
 
     const { sim: sunny } = createSim();
+    parkFollowers(sunny);
     sunny.state.resources.mana = 10;
     sunny.powers.cast('sunlight', tileCenterAngle(30));
     const manaAfterCast = sunny.state.resources.mana;
     advance(sunny, 4);
-    expect(sunny.state.resources.mana - manaAfterCast).toBeGreaterThan(baseGain * 0.75);
+    const sunnyGain = sunny.state.resources.mana - manaAfterCast;
+    expect(sunnyGain).toBeCloseTo((BASE_MANA_REGEN + SUN_MANA_REGEN) * 4, 1);
+    expect(sunnyGain).toBeGreaterThan(baseGain * 0.75);
+  });
+
+  it('keeps level-1 altar worship bonuses modest', () => {
+    const { sim } = createSim();
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing initial followers');
+    }
+    const center = tileCenterAngle(0);
+    for (const follower of [first, second]) {
+      follower.angle = center;
+      follower.arrived = true;
+      follower.state = FollowerState.Worship;
+      follower.stateTime = 0;
+      follower.energy = 100;
+      follower.sunJoy = 0;
+    }
+    third.state = FollowerState.Cheer;
+    third.stateTimer = 999;
+    third.arrived = true;
+    third.targetAngle = null;
+    sim.state.resources.mana = 10;
+    const faithBefore = sim.state.resources.totalFaithEarned;
+    advance(sim, 5);
+    expect(sim.state.resources.mana - 10).toBeCloseTo((BASE_MANA_REGEN + 2 * 0.06) * 5, 1);
+    expect(sim.state.resources.totalFaithEarned - faithBefore).toBeCloseTo(2 * 0.02 * 5, 1);
   });
 });
 
@@ -238,7 +279,7 @@ describe('simulation: followers and buildings economy', () => {
     advance(sim, 60);
     const gained = sim.state.resources.totalFaithEarned - startFaith;
     expect(gained).toBeGreaterThan(0);
-    expect(gained).toBeLessThan(8);
+    expect(gained).toBeLessThan(4);
   });
 
   it('farms auto-assign workers, grow crops and harvest faith', () => {

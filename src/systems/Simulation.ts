@@ -1,7 +1,7 @@
 import { BUILDING_DEFS, getAltar, getPopulationCap, levelValue } from '../entities/buildings';
 import { BuildingSystem } from '../entities/BuildingSystem';
 import { FollowerSystem } from '../entities/FollowerSystem';
-import { FollowerState } from '../entities/followers';
+import { FollowerState, firstWishCooldown } from '../entities/followers';
 import type { Follower } from '../entities/followers';
 import { ParticleSystem } from '../powers/ParticleSystem';
 import { PowerSystem } from '../powers/PowerSystem';
@@ -86,7 +86,7 @@ export class Simulation implements SimulationContext {
     const worshipers = this.followers.countWorshipers(altar?.id ?? null);
 
     if (altar && worshipers > 0) {
-      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.05);
+      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.02);
       this.resources.addFaith(rate * worshipers * dt);
     }
 
@@ -241,7 +241,7 @@ export class Simulation implements SimulationContext {
     const altar = getAltar(this.state.buildings);
     const center = tileCenterAngle(altar?.tileIndex ?? 0);
     const angle = wrapPositive(center + (Math.random() * 2 - 1) * 0.12);
-    return this.followers.spawn(angle, { wishCooldown: 20 + Math.random() * 20 });
+    return this.followers.spawn(angle, { wishCooldown: firstWishCooldown() });
   }
 
   private updateSunRewards(dt: number): void {
@@ -346,8 +346,8 @@ export class Simulation implements SimulationContext {
             : getAltar(state.buildings);
         const baseAngle = source ? tileCenterAngle(source.tileIndex) : tileCenterAngle(0);
         const angle = wrapPositive(baseAngle + (Math.random() * 2 - 1) * 0.11);
-        this.followers.spawn(angle, { wishCooldown: 20 + Math.random() * 20 });
-        state.spawnTimer = 20 + Math.random() * 10;
+        this.followers.spawn(angle, { wishCooldown: firstWishCooldown() });
+        state.spawnTimer = 35 + Math.random() * 20;
       }
     } else {
       state.spawnTimer = Math.min(state.spawnTimer <= 0 ? 12 : state.spawnTimer, 12);

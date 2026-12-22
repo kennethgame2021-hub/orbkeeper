@@ -48,8 +48,11 @@ describe('buildings: unlocks and upgrades', () => {
     expect(getUpgradeCost(farm, 1)).toBe(26);
     expect(getUpgradeCost(farm, 2)).toBe(50);
     expect(getUpgradeCost(farm, 3)).toBeNull();
-    expect(levelValue(farm.harvestFaith, 3, 0)).toBe(9);
-    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(9);
+    expect(levelValue(farm.harvestFaith, 3, 0)).toBe(6);
+    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(6);
+    expect(levelValue(BUILDING_DEFS.orchard.harvestFaith, 1, 0)).toBe(5);
+    expect(levelValue(BUILDING_DEFS.altar.faithPerWorshipper, 1, 0)).toBe(0.02);
+    expect(levelValue(BUILDING_DEFS.altar.manaPerWorshipper, 1, 0)).toBe(0.06);
     expect(levelValue(undefined, 1, 7)).toBe(7);
   });
 

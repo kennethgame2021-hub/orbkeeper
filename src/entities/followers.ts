@@ -60,9 +60,15 @@ export interface Follower {
   spawnAnim: number;
 }
 
-export const WISH_REWARD = 3;
-export const WISH_COOLDOWN_MIN = 55;
-export const WISH_COOLDOWN_MAX = 80;
+export const WISH_REWARD = 2;
+export const WISH_COOLDOWN_MIN = 90;
+export const WISH_COOLDOWN_MAX = 140;
+export const FIRST_WISH_COOLDOWN_MIN = 40;
+export const FIRST_WISH_COOLDOWN_MAX = 70;
+
+export function firstWishCooldown(random: () => number = Math.random): number {
+  return FIRST_WISH_COOLDOWN_MIN + random() * (FIRST_WISH_COOLDOWN_MAX - FIRST_WISH_COOLDOWN_MIN);
+}
 
 export const FOLLOWER_NAMES = [
   '露露',

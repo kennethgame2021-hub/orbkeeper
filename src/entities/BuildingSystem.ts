@@ -8,7 +8,7 @@ import {
   levelValue,
 } from './buildings';
 import type { Building, BuildingType } from './buildings';
-import { FollowerState } from './followers';
+import { FollowerState, firstWishCooldown } from './followers';
 import type { Follower } from './followers';
 import { angleDistanceTiles, tileCenterAngle, wrapPositive } from '../world/arc';
 import type { SimulationContext } from '../systems/SimContext';
@@ -135,7 +135,9 @@ export class BuildingSystem {
 
     if (type === 'house') {
       const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
-      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 20 + this.ctx.random() * 20 });
+      this.ctx.followers.spawn(spawnAngle, {
+        wishCooldown: firstWishCooldown(() => this.ctx.random()),
+      });
       this.ctx.emit({ type: 'toast', message: '民居落成！人口上限提升，新信徒加入', tone: 'good' });
     }
 
@@ -174,7 +176,9 @@ export class BuildingSystem {
       this.ctx.addFloatingText(`神壇 Lv.${building.level} · 魔力上限 +20`, center, altitude + 20, '#8fe9df', 17);
     } else if (building.type === 'house') {
       const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
-      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 20 + this.ctx.random() * 20 });
+      this.ctx.followers.spawn(spawnAngle, {
+        wishCooldown: firstWishCooldown(() => this.ctx.random()),
+      });
       this.ctx.addFloatingText(`民居 Lv.${building.level}`, center, altitude, '#fff7e0', 17);
     } else {
       this.ctx.addFloatingText(`${def.name} Lv.${building.level}`, center, altitude, '#fff7e0', 17);
