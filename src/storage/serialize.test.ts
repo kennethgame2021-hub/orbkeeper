@@ -91,11 +91,15 @@ describe('save serialization', () => {
     tampered.followers[0].outfitStyle = 99;
     tampered.followers[0].body = -5;
     tampered.followers[0].face = 'cat';
+    tampered.followers[0].hairStyle = 99;
+    tampered.followers[0].accessory = 99;
     tampered.followers[0].sunRewardCooldown = 9999;
     const clamped = parseSaveData(tampered).followers[0];
-    expect(clamped.outfitStyle).toBe(5);
+    expect(clamped.outfitStyle).toBe(7);
     expect(clamped.body).toBe(0);
     expect(clamped.face).toBe(defaultFollowerLook(clamped.id).face);
+    expect(clamped.hairStyle).toBe(10);
+    expect(clamped.accessory).toBe(15);
     expect(clamped.sunRewardCooldown).toBe(120);
 
     const legacy = JSON.parse(JSON.stringify(save)) as {

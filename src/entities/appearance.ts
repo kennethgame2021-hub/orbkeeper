@@ -56,6 +56,8 @@ export const OUTFIT_STYLES: LookChoice[] = [
   { value: 3, label: '小斗篷' },
   { value: 4, label: '帽T' },
   { value: 5, label: '小制服' },
+  { value: 6, label: '小睡衣' },
+  { value: 7, label: '小恐龍裝' },
 ];
 
 export const HAIR_COLORS: string[] = [
@@ -91,6 +93,11 @@ export const HAIR_STYLES: LookChoice[] = [
   { value: 3, label: '翹翹頭' },
   { value: 4, label: '刺蝟頭' },
   { value: 5, label: '側分短髮' },
+  { value: 6, label: '光頭' },
+  { value: 7, label: '地中海' },
+  { value: 8, label: '爆炸頭' },
+  { value: 9, label: '雞冠頭' },
+  { value: 10, label: '麻花辮' },
 ];
 
 export const SKIN_TONES: string[] = [
@@ -117,6 +124,11 @@ export const FACE_STYLES: LookChoice[] = [
   { value: 2, label: '笑瞇眼' },
   { value: 3, label: '貓貓嘴' },
   { value: 4, label: '酷酷眼' },
+  { value: 5, label: '吐舌鬼臉' },
+  { value: 6, label: '鬥雞眼' },
+  { value: 7, label: '大暴牙' },
+  { value: 8, label: '嚇一跳' },
+  { value: 9, label: '豬鼻子' },
 ];
 
 export const NONE_ACCESSORY = 5;
@@ -130,6 +142,14 @@ export const ACCESSORIES: LookChoice[] = [
   { value: 5, label: '無' },
   { value: 6, label: '棒球帽' },
   { value: 7, label: '護目鏡' },
+  { value: 8, label: '圓框眼鏡' },
+  { value: 9, label: '太陽眼鏡' },
+  { value: 10, label: '八字鬍' },
+  { value: 11, label: '大鬍子' },
+  { value: 12, label: '海盜眼罩' },
+  { value: 13, label: '小丑鼻' },
+  { value: 14, label: '皇冠' },
+  { value: 15, label: '牛角帽' },
 ];
 
 export type LookPreset = 'boy' | 'girl';
@@ -293,17 +313,17 @@ export function randomLookFor(preset: LookPreset): FollowerLook {
   if (preset === 'boy') {
     return {
       ...base,
-      outfitStyle: pick([0, 1, 3, 4, 5]),
-      hairStyle: pick([0, 3, 4, 5]),
-      face: pick([0, 1, 3, 4]),
-      accessory: pick([0, 2, 3, 6, 7]),
+      outfitStyle: pick([0, 1, 3, 4, 5, 6, 7]),
+      hairStyle: pick([0, 3, 4, 5, 6, 7, 8, 9]),
+      face: pick([0, 1, 3, 4, 5, 6, 7, 8, 9]),
+      accessory: pick([0, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
     };
   }
   return {
     ...base,
-    outfitStyle: pick([0, 1, 2, 3, 4, 5]),
-    hairStyle: pick([0, 1, 2, 3]),
-    face: pick([0, 1, 2, 3]),
-    accessory: pick([0, 1, 2, 3, 4]),
+    outfitStyle: pick([0, 1, 2, 3, 4, 5, 6, 7]),
+    hairStyle: pick([0, 1, 2, 3, 8, 10]),
+    face: pick([0, 1, 2, 3, 5, 6, 7, 8, 9]),
+    accessory: pick([0, 1, 2, 3, 4, 8, 9, 12, 13, 14, 15]),
   };
 }
