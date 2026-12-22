@@ -1,7 +1,15 @@
 import { BUILDING_DEFS, getAltar, levelValue } from './buildings';
 import type { Building } from './buildings';
-import { FollowerState, createFollower } from './followers';
+import {
+  FollowerState,
+  WISH_COOLDOWN_MAX,
+  WISH_COOLDOWN_MIN,
+  WISH_REWARD,
+  createFollower,
+} from './followers';
 import type { Follower, FollowerSpawnOptions, WishType } from './followers';
+import { normalizeLookPatch } from './appearance';
+import type { FollowerLookPatch } from './appearance';
 import {
   TILE_ANGLE,
   angleDistanceTiles,
@@ -15,12 +23,18 @@ import type { SimulationContext } from '../systems/SimContext';
 
 const ARRIVE_EPSILON = 0.006;
 const WISH_TYPES: WishType[] = ['rain', 'sunlight', 'bless'];
-const WISH_REWARD = 6;
+export const FOLLOWER_NAME_MAX = 12;
 
 export interface DropResult {
   assignment: 'work' | 'worship' | 'rest' | null;
   buildingName: string;
   followerName: string;
+}
+
+export interface RenameResult {
+  ok: boolean;
+  name: string;
+  reason: string;
 }
 
 export class FollowerSystem {
@@ -154,6 +168,40 @@ export class FollowerSystem {
     this.ctx.addFloatingText('新信徒', follower.angle, altitude + 22, '#fff7e0', 16);
     this.ctx.emit({ type: 'sound', name: 'spawn' });
     return follower;
+  }
+
+  renameFollower(followerId: number, rawName: string): RenameResult {
+    const follower = this.ctx.state.followers.find((item) => item.id === followerId);
+    if (!follower) {
+      return { ok: false, name: '', reason: '找不到這位信徒' };
+    }
+    const cleaned = rawName
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, FOLLOWER_NAME_MAX);
+    if (cleaned.length === 0) {
+      return { ok: false, name: follower.name, reason: '名字不能空白喔' };
+    }
+    follower.name = cleaned;
+    return { ok: true, name: cleaned, reason: '' };
+  }
+
+  customizeFollower(followerId: number, patch: FollowerLookPatch): boolean {
+    const follower = this.ctx.state.followers.find((item) => item.id === followerId);
+    if (!follower) {
+      return false;
+    }
+    const normalized = normalizeLookPatch(patch as Record<string, unknown>);
+    if (normalized.outfit !== undefined) follower.outfit = normalized.outfit;
+    if (normalized.outfitStyle !== undefined) follower.outfitStyle = normalized.outfitStyle;
+    if (normalized.hair !== undefined) follower.hair = normalized.hair;
+    if (normalized.hairStyle !== undefined) follower.hairStyle = normalized.hairStyle;
+    if (normalized.skin !== undefined) follower.skin = normalized.skin;
+    if (normalized.body !== undefined) follower.body = normalized.body;
+    if (normalized.face !== undefined) follower.face = normalized.face;
+    if (normalized.accessory !== undefined) follower.accessory = normalized.accessory;
+    return true;
   }
 
   countWorshipers(altarId: number | null): number {
@@ -597,7 +645,8 @@ export class FollowerSystem {
       return false;
     }
     follower.wish = null;
-    follower.wishCooldown = 34 + this.ctx.random() * 16;
+    follower.wishCooldown =
+      WISH_COOLDOWN_MIN + this.ctx.random() * (WISH_COOLDOWN_MAX - WISH_COOLDOWN_MIN);
     this.ctx.addFaith(WISH_REWARD, 'wish');
     this.ctx.state.stats.wishesFulfilled += 1;
 
@@ -623,7 +672,7 @@ export class FollowerSystem {
     if (this.ctx.state.stats.wishesFulfilled === 1) {
       this.ctx.emit({
         type: 'toast',
-        message: '信徒的願望達成了！信仰 +6',
+        message: `信徒的願望達成了！信仰 +${WISH_REWARD}`,
         tone: 'good',
       });
     }

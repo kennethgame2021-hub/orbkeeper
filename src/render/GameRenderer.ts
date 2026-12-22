@@ -1293,7 +1293,7 @@ export class GameRenderer {
         ctx.scale(follower.facing >= 0 ? 1 : -1, 1);
         drawFollowerBody(ctx, follower, time, false);
         ctx.restore();
-        drawFollowerOverlays(ctx, follower, time);
+        drawFollowerOverlays(ctx, follower, time, selected);
         ctx.restore();
         continue;
       }
@@ -1314,7 +1314,7 @@ export class GameRenderer {
       drawFollowerBody(ctx, follower, time);
       ctx.restore();
 
-      drawFollowerOverlays(ctx, follower, time);
+      drawFollowerOverlays(ctx, follower, time, selected);
       ctx.restore();
     }
   }

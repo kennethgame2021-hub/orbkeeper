@@ -20,8 +20,11 @@ import {
   OUTFIT_COLORS,
   STATE_LABELS,
   WISH_LABELS,
+  WISH_REWARD,
 } from '../entities/followers';
 import type { Follower } from '../entities/followers';
+import { getFollowerLook } from '../entities/appearance';
+import type { FollowerLookPatch } from '../entities/appearance';
 import { POWER_DEFS } from '../powers/powers';
 import type { PowerType } from '../powers/powers';
 import type { SunReward } from '../powers/rewards';
@@ -113,6 +116,8 @@ export class Game {
       this.setDebugVisible(!this.debugVisible);
     },
     onUpgradeBuilding: (buildingId) => this.upgradeBuilding(buildingId),
+    onRenameFollower: (followerId, name) => this.renameFollower(followerId, name),
+    onCustomizeFollower: (followerId, patch) => this.customizeFollower(followerId, patch),
     onDebugFillMana: () => {
       this.simulation.resources.fillMana();
       this.hud.toast('魔力已補滿', 'good');
@@ -949,7 +954,7 @@ export class Game {
         const worshipers = sim.followers.countWorshipers(building.id);
         const slots = levelValue(def.worshipSlots, building.level, 2);
         const faithRate =
-          levelValue(def.faithPerWorshipper, building.level, 0.15) * worshipers;
+          levelValue(def.faithPerWorshipper, building.level, 0.05) * worshipers;
         const manaRate =
           levelValue(def.manaPerWorshipper, building.level, 0.22) * worshipers;
         stats = [
@@ -962,7 +967,7 @@ export class Game {
         const active = sim.buildings.getActiveWorkers(building.id).length;
         const assigned = sim.buildings.getAssignedWorkers(building.id).length;
         const slots = levelValue(def.workerSlots, building.level, 1);
-        const baseYield = levelValue(def.harvestFaith, building.level, 8);
+        const baseYield = levelValue(def.harvestFaith, building.level, 5);
         const bonus = sim.buildings.getHarvestBonusAt(center);
         const yieldAmount = Math.round(baseYield * (1 + bonus));
         stats = [
@@ -1038,7 +1043,7 @@ export class Game {
     } else if (follower.state === FollowerState.Flee) {
       description = '被閃電嚇到了，正逃向安全的地方！';
     } else if (follower.wish) {
-      description = `頭上的氣泡是願望「${WISH_LABELS[follower.wish]}」，在附近施放對應神蹟可獲得 6 信仰。`;
+      description = `頭上的氣泡是願望「${WISH_LABELS[follower.wish]}」，在附近施放對應神蹟可獲得 ${WISH_REWARD} 信仰。`;
     } else if (follower.state === FollowerState.Work) {
       description = '正在照料作物；降雨或日照能為農田補充能量。';
     } else if (follower.state === FollowerState.Worship) {
@@ -1060,6 +1065,18 @@ export class Game {
         ['願望', wishLabel],
         ['工作', job],
       ],
+      rename:
+        source.mode === 'selected'
+          ? { followerId: follower.id, name: follower.name }
+          : undefined,
+      look:
+        source.mode === 'selected'
+          ? {
+              followerId: follower.id,
+              name: follower.name,
+              look: getFollowerLook(follower),
+            }
+          : undefined,
     };
   }
 
@@ -1070,6 +1087,40 @@ export class Game {
       this.audio.play('error');
     }
     this.refreshHud(true);
+  }
+
+  private renameFollower(followerId: number, name: string): void {
+    const result = this.simulation.followers.renameFollower(followerId, name);
+    if (!result.ok) {
+      this.hud.toast(result.reason, 'warn');
+      this.audio.play('error');
+      this.refreshHud(true);
+      return;
+    }
+    const follower = this.simulation.state.followers.find((item) => item.id === followerId);
+    if (follower) {
+      const altitude = this.simulation.world.heightAtAngle(follower.angle) + 74;
+      this.simulation.addFloatingText(
+        `我是${result.name}！`,
+        follower.angle,
+        altitude,
+        '#fff7e0',
+        16,
+      );
+    }
+    this.hud.toast(`已改名為「${result.name}」`, 'good');
+    this.audio.play('ui');
+    this.refreshHud(true);
+    this.saveNow(false);
+  }
+
+  private customizeFollower(followerId: number, patch: FollowerLookPatch): void {
+    if (!this.simulation.followers.customizeFollower(followerId, patch)) {
+      return;
+    }
+    this.audio.play('select');
+    this.refreshHud(true);
+    this.saveNow(false);
   }
 
   private saveNow(showToast: boolean): SaveData {
@@ -1168,6 +1219,10 @@ export class Game {
     }
 
     if (event.key === 'Escape') {
+      if (this.hud.isLookModalOpen()) {
+        this.hud.closeLookModal();
+        return;
+      }
       if (this.hud.isMenuOpen()) {
         this.hud.hideMenu();
         return;
@@ -1183,7 +1238,7 @@ export class Game {
       return;
     }
 
-    if (this.hud.isMenuOpen()) {
+    if (this.hud.isMenuOpen() || this.hud.isLookModalOpen()) {
       return;
     }
 

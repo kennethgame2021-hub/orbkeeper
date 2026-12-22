@@ -1,8 +1,10 @@
 import { clamp } from '../core/math';
 import { BUILDING_DEFS } from '../entities/buildings';
 import type { Building, BuildingType } from '../entities/buildings';
-import { FollowerState, OUTFIT_COLORS, SKIN_TONES } from '../entities/followers';
+import { FollowerState } from '../entities/followers';
 import type { Follower, WishType } from '../entities/followers';
+import { clampLookValue, defaultFollowerLook } from '../entities/appearance';
+import { INITIAL_FAITH } from '../systems/GameState';
 import { TILE_COUNT, wrapPositive } from '../world/arc';
 import { TERRAIN_INFO, TerrainType } from '../world/terrain';
 import type { PlantType, Tile } from '../world/terrain';
@@ -157,6 +159,7 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
       : null;
   const pathDirRaw = integer(raw.pathDir, 0);
   const pathDir = pathDirRaw === 1 || pathDirRaw === -1 ? pathDirRaw : 0;
+  const look = defaultFollowerLook(id);
 
   return {
     id,
@@ -177,8 +180,15 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
     sunJoy: bounded(raw.sunJoy, 0, 0, 10),
     held: false,
     heldLift: 0,
-    outfit: clamp(integer(raw.outfit, 0), 0, OUTFIT_COLORS.length - 1),
-    skin: clamp(integer(raw.skin, 0), 0, SKIN_TONES.length - 1),
+    outfit: clampLookValue('outfit', integer(raw.outfit, look.outfit)),
+    outfitStyle: clampLookValue('outfitStyle', integer(raw.outfitStyle, look.outfitStyle)),
+    hair: clampLookValue('hair', integer(raw.hair, look.hair)),
+    hairStyle: clampLookValue('hairStyle', integer(raw.hairStyle, look.hairStyle)),
+    skin: clampLookValue('skin', integer(raw.skin, look.skin)),
+    body: clampLookValue('body', integer(raw.body, look.body)),
+    face: clampLookValue('face', integer(raw.face, look.face)),
+    accessory: clampLookValue('accessory', integer(raw.accessory, look.accessory)),
+    sunRewardCooldown: bounded(raw.sunRewardCooldown, 0, 0, 120),
     speed: bounded(raw.speed, 0.085, 0.03, 0.3),
     seed: bounded(raw.seed, 0.5, 0, 1),
     spawnAnim: bounded(raw.spawnAnim, 1, 0, 1),
@@ -264,8 +274,8 @@ export function parseSaveData(raw: unknown): SaveData {
   const resources: Resources = {
     manaMax,
     mana: bounded(resourcesRaw.mana, 60, 0, manaMax),
-    faith: Math.max(0, finiteNumber(resourcesRaw.faith, 40)),
-    totalFaithEarned: Math.max(0, finiteNumber(resourcesRaw.totalFaithEarned, 40)),
+    faith: Math.max(0, finiteNumber(resourcesRaw.faith, INITIAL_FAITH)),
+    totalFaithEarned: Math.max(0, finiteNumber(resourcesRaw.totalFaithEarned, INITIAL_FAITH)),
   };
 
   const statsRaw = isRecord(raw.stats) ? raw.stats : {};

@@ -1,8 +1,19 @@
 import type { Tool } from '../core/tools';
 import { BUILDABLE_TYPES, BUILDING_DEFS } from '../entities/buildings';
 import type { BuildingType } from '../entities/buildings';
+import {
+  LOOK_GROUPS,
+  getFollowerLook,
+  isLookField,
+  randomLook,
+  randomLookFor,
+} from '../entities/appearance';
+import type { FollowerLook, FollowerLookPatch, LookPreset } from '../entities/appearance';
+import { FollowerState, createFollower } from '../entities/followers';
+import type { Follower } from '../entities/followers';
 import { POWER_DEFS, POWER_TYPES } from '../powers/powers';
 import type { PowerType } from '../powers/powers';
+import { drawFollowerBody } from '../render/followerArt';
 import { TERRAIN_ACTIONS, TERRAIN_ACTION_DEFS } from '../world/terrain';
 import type { TerrainAction } from '../world/terrain';
 import { ICONS } from './icons';
@@ -38,6 +49,15 @@ export interface InfoView {
     canAfford: boolean;
     maxed: boolean;
   };
+  rename?: {
+    followerId: number;
+    name: string;
+  };
+  look?: {
+    followerId: number;
+    name: string;
+    look: FollowerLook;
+  };
 }
 
 export interface DebugStats {
@@ -66,6 +86,8 @@ export interface HudActions {
   onMenuReset(): void;
   onMenuToggleDebug(): void;
   onUpgradeBuilding(buildingId: number): void;
+  onRenameFollower(followerId: number, name: string): void;
+  onCustomizeFollower(followerId: number, patch: FollowerLookPatch): void;
   onDebugFillMana(): void;
   onDebugAddFaith(): void;
   onDebugSpawnFollower(): void;
@@ -119,6 +141,12 @@ export class Hud {
   private readonly infoDesc: HTMLElement;
   private readonly infoStats: HTMLElement;
   private readonly upgradeButton: HTMLButtonElement;
+  private readonly renameForm: HTMLFormElement;
+  private readonly renameInput: HTMLInputElement;
+  private readonly lookButton: HTMLButtonElement;
+  private readonly lookModal: HTMLElement;
+  private readonly lookTitle: HTMLElement;
+  private readonly lookPreview: HTMLCanvasElement;
 
   private readonly autosaveNote: HTMLElement;
   private readonly menuMain: HTMLElement;
@@ -134,13 +162,19 @@ export class Hud {
   private resources: HudResources = {
     mana: 60,
     manaMax: 100,
-    faith: 40,
+    faith: 30,
     population: 3,
     populationCap: 4,
   };
   private currentTool: Tool = { kind: 'move' };
   private trayOpen = false;
   private menuOpen = false;
+  private renameFollowerId: number | null = null;
+  private currentLook: { followerId: number; name: string; look: FollowerLook } | null = null;
+  private lookFollowerId: number | null = null;
+  private lookState: FollowerLook | null = null;
+  private previewFollower: Follower | null = null;
+  private lookPreviewRaf = 0;
 
   constructor(
     root: HTMLElement,
@@ -176,6 +210,12 @@ export class Hud {
     this.infoDesc = this.require('[data-info-desc]');
     this.infoStats = this.require('[data-info-stats]');
     this.upgradeButton = this.require<HTMLButtonElement>('[data-action="upgrade"]');
+    this.renameForm = this.require<HTMLFormElement>('[data-rename-form]');
+    this.renameInput = this.require<HTMLInputElement>('[data-rename-input]');
+    this.lookButton = this.require<HTMLButtonElement>('[data-action="customize"]');
+    this.lookModal = this.require('[data-look-modal]');
+    this.lookTitle = this.require('[data-look-title]');
+    this.lookPreview = this.require<HTMLCanvasElement>('[data-look-preview]');
 
     this.autosaveNote = this.require('[data-autosave-note]');
     this.menuMain = this.require('[data-menu-main]');
@@ -190,6 +230,8 @@ export class Hud {
 
     this.element.addEventListener('click', this.handleClick);
     this.importInput.addEventListener('change', this.handleImportChange);
+    this.renameForm.addEventListener('submit', this.handleRenameSubmit);
+    this.renameInput.addEventListener('keydown', this.handleRenameKeyDown);
 
     this.setInfo(null);
     this.updateHint();
@@ -261,6 +303,7 @@ export class Hud {
     this.infoContent.hidden = !hasInfo;
     if (!view) {
       this.upgradeButton.hidden = true;
+      this.hideFollowerEditor();
       return;
     }
 
@@ -288,7 +331,229 @@ export class Hud {
       this.upgradeButton.hidden = true;
       delete this.upgradeButton.dataset.buildingId;
     }
+
+    if (view.rename) {
+      this.renameForm.hidden = false;
+      this.renameForm.dataset.followerId = String(view.rename.followerId);
+      const changed = this.renameFollowerId !== view.rename.followerId;
+      this.renameFollowerId = view.rename.followerId;
+      if (changed || document.activeElement !== this.renameInput) {
+        this.renameInput.value = view.rename.name;
+      }
+    } else {
+      this.renameForm.hidden = true;
+      delete this.renameForm.dataset.followerId;
+      this.renameFollowerId = null;
+    }
+
+    if (view.look) {
+      this.lookButton.hidden = false;
+      this.currentLook = {
+        followerId: view.look.followerId,
+        name: view.look.name,
+        look: getFollowerLook(view.look.look),
+      };
+    } else {
+      this.lookButton.hidden = true;
+      this.currentLook = null;
+    }
+
+    if (this.lookFollowerId !== null) {
+      if (!view.look || view.look.followerId !== this.lookFollowerId) {
+        this.closeLookModal();
+      } else {
+        this.lookState = getFollowerLook(view.look.look);
+        this.lookTitle.textContent = `${view.look.name}的造型沙龍`;
+        this.updatePreviewFollower();
+        this.syncLookOptions();
+      }
+    }
   }
+
+  isLookModalOpen(): boolean {
+    return this.lookFollowerId !== null;
+  }
+
+  closeLookModal(): void {
+    if (this.lookFollowerId === null && !this.lookModal.classList.contains('is-open')) {
+      return;
+    }
+    this.lookFollowerId = null;
+    this.lookState = null;
+    this.previewFollower = null;
+    this.lookModal.classList.remove('is-open');
+    this.stopLookPreview();
+  }
+
+  private hideFollowerEditor(): void {
+    this.renameForm.hidden = true;
+    delete this.renameForm.dataset.followerId;
+    this.renameFollowerId = null;
+    this.lookButton.hidden = true;
+    this.currentLook = null;
+    if (this.lookFollowerId !== null) {
+      this.closeLookModal();
+    }
+  }
+
+  private openLookModal(): void {
+    const current = this.currentLook;
+    if (!current) {
+      return;
+    }
+    this.lookFollowerId = current.followerId;
+    this.lookState = getFollowerLook(current.look);
+    this.lookTitle.textContent = `${current.name}的造型沙龍`;
+    this.lookModal.classList.add('is-open');
+    this.updatePreviewFollower();
+    this.syncLookOptions();
+    this.startLookPreview();
+  }
+
+  private updatePreviewFollower(): void {
+    if (!this.lookState) {
+      this.previewFollower = null;
+      return;
+    }
+    const base = createFollower(0, 0);
+    this.previewFollower = {
+      ...base,
+      ...this.lookState,
+      name: base.name,
+      state: FollowerState.Idle,
+      stateTimer: 1,
+      stateTime: 0,
+      arrived: true,
+      targetAngle: null,
+      held: false,
+      heldLift: 0,
+      sunJoy: 0,
+      blessedTimer: 0,
+      spawnAnim: 1,
+      facing: 1,
+      seed: 0.37,
+    };
+  }
+
+  private syncLookOptions(): void {
+    if (!this.lookState) {
+      return;
+    }
+    const buttons = this.lookModal.querySelectorAll<HTMLButtonElement>('[data-look-field]');
+    buttons.forEach((button) => {
+      const field = button.dataset.lookField;
+      if (!isLookField(field)) {
+        return;
+      }
+      const value = Number(button.dataset.lookValue);
+      const active = this.lookState !== null && this.lookState[field] === value;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  private startLookPreview(): void {
+    if (this.lookPreviewRaf !== 0) {
+      return;
+    }
+    const tick = (now: number): void => {
+      if (this.lookFollowerId === null) {
+        this.lookPreviewRaf = 0;
+        return;
+      }
+      this.drawLookPreview(now / 1000);
+      this.lookPreviewRaf = window.requestAnimationFrame(tick);
+    };
+    this.lookPreviewRaf = window.requestAnimationFrame(tick);
+  }
+
+  private stopLookPreview(): void {
+    if (this.lookPreviewRaf !== 0) {
+      window.cancelAnimationFrame(this.lookPreviewRaf);
+      this.lookPreviewRaf = 0;
+    }
+  }
+
+  private drawLookPreview(time: number): void {
+    const follower = this.previewFollower;
+    const canvas = this.lookPreview;
+    const ctx = canvas.getContext('2d');
+    if (!follower || !ctx) {
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const cssWidth = Math.max(80, rect.width || 150);
+    const cssHeight = Math.max(96, rect.height || 172);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.round(cssWidth * dpr);
+    const pixelHeight = Math.round(cssHeight * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    const bg = ctx.createLinearGradient(0, 0, 0, cssHeight);
+    bg.addColorStop(0, '#d9f6ff');
+    bg.addColorStop(0.55, '#eefbe6');
+    bg.addColorStop(1, '#fff3d4');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+    const glow = ctx.createRadialGradient(
+      cssWidth / 2,
+      cssHeight * 0.5,
+      4,
+      cssWidth / 2,
+      cssHeight * 0.5,
+      cssHeight * 0.62,
+    );
+    glow.addColorStop(0, 'rgba(255, 236, 170, 0.72)');
+    glow.addColorStop(1, 'rgba(255, 236, 170, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+    const scale = Math.max(1.05, Math.min(2.05, cssHeight / 94));
+    ctx.save();
+    ctx.translate(cssWidth / 2, cssHeight * 0.88);
+    ctx.scale(scale, scale);
+    drawFollowerBody(ctx, follower, time, true);
+    ctx.restore();
+  }
+
+  private randomizeLook(): void {
+    this.applyLook(randomLook());
+  }
+
+  private applyLookPreset(preset: LookPreset): void {
+    this.applyLook(randomLookFor(preset));
+  }
+
+  private applyLook(look: FollowerLook): void {
+    if (this.lookFollowerId === null) {
+      return;
+    }
+    this.lookState = look;
+    this.updatePreviewFollower();
+    this.syncLookOptions();
+    this.actions.onCustomizeFollower(this.lookFollowerId, look);
+  }
+
+  private handleRenameSubmit = (event: Event): void => {
+    event.preventDefault();
+    const followerId = this.renameFollowerId;
+    if (followerId === null) {
+      return;
+    }
+    const name = this.renameInput.value.trim();
+    this.renameInput.blur();
+    this.actions.onRenameFollower(followerId, name);
+  };
+
+  private handleRenameKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.renameInput.blur();
+    }
+  };
 
   toast(message: string, tone: 'info' | 'good' | 'warn' = 'info'): void {
     while (this.toastStack.children.length >= 3) {
@@ -356,8 +621,11 @@ export class Hud {
   }
 
   dispose(): void {
+    this.stopLookPreview();
     this.element.removeEventListener('click', this.handleClick);
     this.importInput.removeEventListener('change', this.handleImportChange);
+    this.renameForm.removeEventListener('submit', this.handleRenameSubmit);
+    this.renameInput.removeEventListener('keydown', this.handleRenameKeyDown);
     this.element.remove();
   }
 
@@ -392,6 +660,21 @@ export class Hud {
       </button>`;
     }).join('');
 
+    const lookGroups = LOOK_GROUPS.map((group) => {
+      const options = group.choices
+        .map((choice) => {
+          if (group.kind === 'color') {
+            return `<button type="button" class="look-swatch" data-look-field="${group.field}" data-look-value="${choice.value}" title="${choice.label}" aria-label="${group.label}：${choice.label}" aria-pressed="false" style="--swatch:${choice.color ?? '#cccccc'}"></button>`;
+          }
+          return `<button type="button" class="look-chip" data-look-field="${group.field}" data-look-value="${choice.value}" aria-pressed="false">${choice.label}</button>`;
+        })
+        .join('');
+      return `<div class="look-group">
+        <span class="look-label">${group.label}</span>
+        <div class="look-options">${options}</div>
+      </div>`;
+    }).join('');
+
     return `
       <header class="hud-top">
         <div class="brand panel">
@@ -415,7 +698,7 @@ export class Hud {
             <span class="resource-icon" aria-hidden="true">${ICONS.faith}</span>
             <span class="resource-body">
               <span class="resource-label">信仰</span>
-              <span class="resource-value"><b data-resource="faith">40</b><i>點</i></span>
+              <span class="resource-value"><b data-resource="faith">30</b><i>點</i></span>
             </span>
           </div>
           <span class="resource-divider" aria-hidden="true"></span>
@@ -460,6 +743,11 @@ export class Hud {
           </div>
           <div class="info-desc" data-info-desc></div>
           <div class="info-stats" data-info-stats></div>
+          <form class="rename-form" data-rename-form hidden>
+            <input class="rename-input" data-rename-input type="text" maxlength="12" placeholder="輸入新名字" aria-label="信徒名稱" autocomplete="off" spellcheck="false" />
+            <button type="submit" class="rename-btn">改名</button>
+          </form>
+          <button type="button" class="look-btn" data-action="customize" hidden>${ICONS.look}<span>造型沙龍</span></button>
           <button type="button" class="upgrade-btn" data-action="upgrade" hidden></button>
         </div>
       </aside>
@@ -512,6 +800,35 @@ export class Hud {
           <button type="button" data-debug="spawn-follower">生成信徒</button>
         </div>
       </aside>
+
+      <div class="modal-backdrop look-backdrop" data-look-modal>
+        <section class="modal look-modal panel" role="dialog" aria-modal="true" aria-labelledby="look-title">
+          <div class="modal-head">
+            <div>
+              <span class="modal-eyebrow">Dress Up</span>
+              <h2 id="look-title" data-look-title>造型沙龍</h2>
+            </div>
+            <button type="button" class="icon-btn" data-look-action="close" aria-label="關閉造型沙龍">${ICONS.close}</button>
+          </div>
+          <div class="look-body">
+            <div class="look-preview-wrap">
+              <canvas class="look-preview" data-look-preview aria-label="造型預覽"></canvas>
+              <p class="look-tip">點選選項，立即換裝</p>
+            </div>
+            <div class="look-groups">${lookGroups}</div>
+          </div>
+          <div class="look-footer">
+            <div class="look-presets">
+              <button type="button" class="look-preset" data-look-action="boy">男生造型</button>
+              <button type="button" class="look-preset" data-look-action="girl">女生造型</button>
+            </div>
+            <div class="look-footer-actions">
+              <button type="button" class="btn-secondary look-random" data-look-action="random">${ICONS.shuffle}<span>隨機造型</span></button>
+              <button type="button" class="look-done" data-look-action="close">完成</button>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <div class="modal-backdrop" data-modal>
         <section class="modal panel" role="dialog" aria-modal="true" aria-labelledby="menu-title">
@@ -649,6 +966,44 @@ export class Hud {
       return;
     }
 
+    if (target === this.lookModal) {
+      this.closeLookModal();
+      return;
+    }
+
+    const lookAction = target.closest<HTMLButtonElement>('[data-look-action]');
+    if (lookAction) {
+      const action = lookAction.dataset.lookAction;
+      if (action === 'random') {
+        this.randomizeLook();
+      } else if (action === 'boy' || action === 'girl') {
+        this.applyLookPreset(action);
+      } else {
+        this.closeLookModal();
+      }
+      return;
+    }
+
+    const lookOption = target.closest<HTMLButtonElement>('[data-look-field]');
+    if (lookOption) {
+      const field = lookOption.dataset.lookField;
+      const value = Number(lookOption.dataset.lookValue);
+      if (
+        this.lookFollowerId !== null &&
+        this.lookState !== null &&
+        isLookField(field) &&
+        Number.isFinite(value)
+      ) {
+        this.lookState = { ...this.lookState, [field]: value };
+        this.updatePreviewFollower();
+        this.syncLookOptions();
+        const patch: FollowerLookPatch = {};
+        patch[field] = value;
+        this.actions.onCustomizeFollower(this.lookFollowerId, patch);
+      }
+      return;
+    }
+
     if (target === this.modal) {
       this.actions.onCloseMenu();
       return;
@@ -750,6 +1105,9 @@ export class Hud {
           }
           break;
         }
+        case 'customize':
+          this.openLookModal();
+          break;
         default:
           break;
       }

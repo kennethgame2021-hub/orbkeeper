@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultFollowerLook } from '../entities/appearance';
 import { FollowerState } from '../entities/followers';
 import { createInitialState } from '../systems/GameState';
 import {
@@ -62,6 +63,61 @@ describe('save serialization', () => {
     expect(parsed.followers[1].angle).toBeGreaterThan(0);
     expect(parsed.followers[1].held).toBe(false);
     expect(parsed.followers[1].heldLift).toBe(0);
+  });
+
+  it('round-trips follower names and appearance and clamps look values', () => {
+    const state = createInitialState(20261221);
+    state.followers[0].name = '小星星';
+    state.followers[0].outfitStyle = 2;
+    state.followers[0].hair = 7;
+    state.followers[0].hairStyle = 3;
+    state.followers[0].body = 1;
+    state.followers[0].face = 2;
+    state.followers[0].accessory = 4;
+    const save = createSaveData(state, { angle: 0, zoomFactor: 1 });
+    const parsed = parseSaveData(JSON.parse(JSON.stringify(save)));
+    const follower = parsed.followers[0];
+    expect(follower.name).toBe('小星星');
+    expect(follower.outfitStyle).toBe(2);
+    expect(follower.hair).toBe(7);
+    expect(follower.hairStyle).toBe(3);
+    expect(follower.body).toBe(1);
+    expect(follower.face).toBe(2);
+    expect(follower.accessory).toBe(4);
+
+    const tampered = JSON.parse(JSON.stringify(save)) as {
+      followers: Array<Record<string, unknown>>;
+    };
+    tampered.followers[0].outfitStyle = 99;
+    tampered.followers[0].body = -5;
+    tampered.followers[0].face = 'cat';
+    tampered.followers[0].sunRewardCooldown = 9999;
+    const clamped = parseSaveData(tampered).followers[0];
+    expect(clamped.outfitStyle).toBe(5);
+    expect(clamped.body).toBe(0);
+    expect(clamped.face).toBe(defaultFollowerLook(clamped.id).face);
+    expect(clamped.sunRewardCooldown).toBe(120);
+
+    const legacy = JSON.parse(JSON.stringify(save)) as {
+      followers: Array<Record<string, unknown>>;
+    };
+    for (const key of [
+      'outfitStyle',
+      'hair',
+      'hairStyle',
+      'body',
+      'face',
+      'accessory',
+      'sunRewardCooldown',
+    ]) {
+      delete legacy.followers[0][key];
+    }
+    const legacyFollower = parseSaveData(legacy).followers[0];
+    const defaults = defaultFollowerLook(legacyFollower.id);
+    expect(legacyFollower.outfitStyle).toBe(defaults.outfitStyle);
+    expect(legacyFollower.hair).toBe(defaults.hair);
+    expect(legacyFollower.body).toBe(defaults.body);
+    expect(legacyFollower.sunRewardCooldown).toBe(0);
   });
 
   it('clears a held follower when loading a save', () => {

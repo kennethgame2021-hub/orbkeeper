@@ -135,7 +135,7 @@ export class BuildingSystem {
 
     if (type === 'house') {
       const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
-      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 7 + this.ctx.random() * 7 });
+      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 20 + this.ctx.random() * 20 });
       this.ctx.emit({ type: 'toast', message: '民居落成！人口上限提升，新信徒加入', tone: 'good' });
     }
 
@@ -174,7 +174,7 @@ export class BuildingSystem {
       this.ctx.addFloatingText(`神壇 Lv.${building.level} · 魔力上限 +20`, center, altitude + 20, '#8fe9df', 17);
     } else if (building.type === 'house') {
       const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
-      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 7 + this.ctx.random() * 7 });
+      this.ctx.followers.spawn(spawnAngle, { wishCooldown: 20 + this.ctx.random() * 20 });
       this.ctx.addFloatingText(`民居 Lv.${building.level}`, center, altitude, '#fff7e0', 17);
     } else {
       this.ctx.addFloatingText(`${def.name} Lv.${building.level}`, center, altitude, '#fff7e0', 17);
@@ -208,9 +208,10 @@ export class BuildingSystem {
       const activeWorkers = this.getActiveWorkers(building.id).length;
 
       if (building.crop < 1 && activeWorkers > 0) {
+        const crew = 1 + (activeWorkers - 1) * 0.4;
         const growth =
-          levelValue(def.growthRate, building.level, 0.075) *
-          activeWorkers *
+          levelValue(def.growthRate, building.level, 0.022) *
+          crew *
           (building.blessTimer > 0 ? 1.5 : 1) *
           (building.power > 0.05 ? 1 : 0.15);
         building.crop = Math.min(1, building.crop + growth * dt);
@@ -267,7 +268,7 @@ export class BuildingSystem {
     const def = BUILDING_DEFS[building.type];
     const center = tileCenterAngle(building.tileIndex);
     const tile = this.ctx.world.getTile(building.tileIndex);
-    const baseYield = levelValue(def.harvestFaith, building.level, 8);
+    const baseYield = levelValue(def.harvestFaith, building.level, 5);
     const bonus = this.getHarvestBonusAt(center);
     const yieldAmount = Math.max(1, Math.round(baseYield * (1 + bonus)));
 

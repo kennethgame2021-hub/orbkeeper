@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_DEFS, getPopulationCap, getUnlockStatus } from '../entities/buildings';
-import { FollowerState } from '../entities/followers';
+import {
+  FollowerState,
+  SKIN_TONES,
+  WISH_COOLDOWN_MAX,
+  WISH_COOLDOWN_MIN,
+  WISH_REWARD,
+} from '../entities/followers';
 import { Simulation } from './Simulation';
 import type { SimEvent, SimViewport } from './SimContext';
-import { SUN_REWARD_FAITH, SUN_REWARD_MANA } from '../powers/rewards';
+import { INITIAL_FAITH } from './GameState';
+import {
+  SUN_REWARD_COOLDOWN,
+  SUN_REWARD_FAITH,
+  SUN_REWARD_MANA,
+} from '../powers/rewards';
 import { tileCenterAngle, tileIndexAtAngle } from '../world/arc';
 import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
 
@@ -42,7 +53,8 @@ describe('simulation: resources, wishes and powers', () => {
     ]);
     expect(sim.state.resources.mana).toBe(60);
     expect(sim.state.resources.manaMax).toBe(100);
-    expect(sim.state.resources.faith).toBe(40);
+    expect(sim.state.resources.faith).toBe(INITIAL_FAITH);
+    expect(INITIAL_FAITH).toBe(30);
   });
 
   it('fulfills wishes with matching wonders and rewards faith', () => {
@@ -56,8 +68,13 @@ describe('simulation: resources, wishes and powers', () => {
     expect(sim.powers.cast('bless', center)).not.toBeNull();
     expect(sim.state.stats.wishesFulfilled).toBe(3);
 
-    expect(sim.state.resources.faith).toBeCloseTo(40 + 18, 5);
-    expect(sim.state.followers.every((follower) => follower.wish === null)).toBe(true);
+    expect(sim.state.resources.faith).toBeCloseTo(INITIAL_FAITH + 3 * WISH_REWARD, 5);
+    expect(WISH_REWARD).toBe(3);
+    for (const follower of sim.state.followers) {
+      expect(follower.wish).toBeNull();
+      expect(follower.wishCooldown).toBeGreaterThanOrEqual(WISH_COOLDOWN_MIN);
+      expect(follower.wishCooldown).toBeLessThanOrEqual(WISH_COOLDOWN_MAX);
+    }
     expect(sim.state.followers.some((follower) => follower.state === FollowerState.Cheer)).toBe(true);
     expect(events.some((event) => event.type === 'sound' && event.name === 'wish')).toBe(true);
     expect(events.some((event) => event.type === 'toast' && event.message.includes('願望達成'))).toBe(true);
@@ -100,6 +117,34 @@ describe('simulation: resources, wishes and powers', () => {
     expect(sim.rewards.length).toBeGreaterThan(0);
     advance(sim, 19);
     expect(sim.rewards).toHaveLength(0);
+  });
+
+  it('limits sun rewards with a per-follower cooldown', () => {
+    const { sim } = createSim();
+    sim.resources.addMana(100);
+    sim.powers.cast('sunlight', tileCenterAngle(0));
+    advance(sim, 3.6);
+    const firstIds = new Set(sim.rewards.map((reward) => reward.id));
+    expect(firstIds.size).toBeGreaterThan(0);
+    expect(sim.state.followers.every((follower) => follower.sunRewardCooldown > 0)).toBe(true);
+
+    sim.powers.cast('sunlight', tileCenterAngle(0));
+    advance(sim, 3.6);
+    expect(sim.rewards.every((reward) => firstIds.has(reward.id))).toBe(true);
+
+    advance(sim, SUN_REWARD_COOLDOWN);
+    expect(sim.state.followers.every((follower) => follower.sunRewardCooldown <= 0)).toBe(true);
+    for (const follower of sim.state.followers) {
+      follower.angle = tileCenterAngle(0);
+      follower.arrived = true;
+      follower.state = FollowerState.Idle;
+      follower.stateTimer = 3;
+      follower.sunJoy = 0;
+    }
+    sim.resources.addMana(100);
+    sim.powers.cast('sunlight', tileCenterAngle(0));
+    advance(sim, 3.6);
+    expect(sim.rewards.some((reward) => !firstIds.has(reward.id))).toBe(true);
   });
 
   it('rejects powers when mana is insufficient', () => {
@@ -187,23 +232,67 @@ describe('simulation: followers and buildings economy', () => {
     expect(sim.state.resources.mana).toBeLessThanOrEqual(sim.state.resources.manaMax);
   });
 
+  it('keeps passive faith income slow without wishes or farm harvests', () => {
+    const { sim } = createSim();
+    const startFaith = sim.state.resources.totalFaithEarned;
+    advance(sim, 60);
+    const gained = sim.state.resources.totalFaithEarned - startFaith;
+    expect(gained).toBeGreaterThan(0);
+    expect(gained).toBeLessThan(8);
+  });
+
   it('farms auto-assign workers, grow crops and harvest faith', () => {
     const { sim } = createSim();
     const placed = sim.buildings.place('farm', 79);
     expect(placed.ok).toBe(true);
     expect(placed.building).toBeDefined();
     const faithAfterBuild = sim.state.resources.faith;
-    expect(faithAfterBuild).toBe(40 - BUILDING_DEFS.farm.cost);
+    expect(faithAfterBuild).toBe(INITIAL_FAITH - BUILDING_DEFS.farm.cost);
 
-    advance(sim, 28);
+    advance(sim, 55);
     expect(sim.state.stats.harvests).toBeGreaterThanOrEqual(1);
-    expect(sim.state.resources.faith).toBeGreaterThan(faithAfterBuild + 5);
+    expect(sim.state.resources.faith).toBeGreaterThanOrEqual(
+      faithAfterBuild + (BUILDING_DEFS.farm.harvestFaith?.[0] ?? 0),
+    );
     const farm = placed.building;
     if (farm) {
       expect(farm.crop).toBeGreaterThanOrEqual(0);
       expect(farm.crop).toBeLessThanOrEqual(1);
       expect(farm.power).toBeLessThan(1);
     }
+  });
+
+  it('renames and customizes followers with clamped appearance values', () => {
+    const { sim } = createSim();
+    const follower = sim.state.followers[0];
+    expect(sim.followers.renameFollower(follower.id, '  小星星  ')).toEqual({
+      ok: true,
+      name: '小星星',
+      reason: '',
+    });
+    expect(follower.name).toBe('小星星');
+    expect(sim.followers.renameFollower(follower.id, '   ').ok).toBe(false);
+    expect(follower.name).toBe('小星星');
+    expect(sim.followers.renameFollower(follower.id, '一二三四五六七八九十十一十二十三').name).toBe(
+      '一二三四五六七八九十十一',
+    );
+    expect(sim.followers.renameFollower(999, '無人').ok).toBe(false);
+
+    expect(
+      sim.followers.customizeFollower(follower.id, {
+        outfitStyle: 2,
+        body: 1,
+        face: 3,
+        skin: 99,
+        hairStyle: -4,
+      }),
+    ).toBe(true);
+    expect(follower.outfitStyle).toBe(2);
+    expect(follower.body).toBe(1);
+    expect(follower.face).toBe(3);
+    expect(follower.skin).toBe(SKIN_TONES.length - 1);
+    expect(follower.hairStyle).toBe(0);
+    expect(sim.followers.customizeFollower(999, { body: 1 })).toBe(false);
   });
 
   it('houses raise the cap and spawn followers, while altar upgrades unlock the orchard', () => {

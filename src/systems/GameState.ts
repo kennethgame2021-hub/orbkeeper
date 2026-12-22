@@ -9,7 +9,7 @@ import { createTiles } from '../world/terrain';
 
 export const INITIAL_MANA = 60;
 export const INITIAL_MANA_MAX = 100;
-export const INITIAL_FAITH = 40;
+export const INITIAL_FAITH = 30;
 export const BASE_POPULATION_CAP = 4;
 export const INITIAL_SPAWN_TIMER = 18;
 

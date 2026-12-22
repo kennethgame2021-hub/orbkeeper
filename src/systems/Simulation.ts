@@ -7,6 +7,7 @@ import { ParticleSystem } from '../powers/ParticleSystem';
 import { PowerSystem } from '../powers/PowerSystem';
 import {
   SUN_REWARD_BASK_TIME,
+  SUN_REWARD_COOLDOWN,
   SUN_REWARD_FAITH,
   SUN_REWARD_MANA,
   SUN_REWARD_MAX_ACTIVE,
@@ -85,7 +86,7 @@ export class Simulation implements SimulationContext {
     const worshipers = this.followers.countWorshipers(altar?.id ?? null);
 
     if (altar && worshipers > 0) {
-      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.15);
+      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.05);
       this.resources.addFaith(rate * worshipers * dt);
     }
 
@@ -240,7 +241,7 @@ export class Simulation implements SimulationContext {
     const altar = getAltar(this.state.buildings);
     const center = tileCenterAngle(altar?.tileIndex ?? 0);
     const angle = wrapPositive(center + (Math.random() * 2 - 1) * 0.12);
-    return this.followers.spawn(angle, { wishCooldown: 3 + Math.random() * 4 });
+    return this.followers.spawn(angle, { wishCooldown: 20 + Math.random() * 20 });
   }
 
   private updateSunRewards(dt: number): void {
@@ -257,18 +258,20 @@ export class Simulation implements SimulationContext {
 
     const activeIds = new Set<number>();
     for (const follower of this.state.followers) {
+      follower.sunRewardCooldown = Math.max(0, follower.sunRewardCooldown - dt);
       const basking =
         follower.sunJoy > 0.05 &&
         follower.arrived &&
         (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
-      if (!basking) {
+      if (!basking || follower.sunRewardCooldown > 0) {
         continue;
       }
       activeIds.add(follower.id);
       const timer = (this.baskTimers.get(follower.id) ?? 0) + dt;
       if (timer >= SUN_REWARD_BASK_TIME) {
         this.spawnSunReward(follower);
-        this.baskTimers.set(follower.id, -999);
+        follower.sunRewardCooldown = SUN_REWARD_COOLDOWN;
+        this.baskTimers.delete(follower.id);
       } else {
         this.baskTimers.set(follower.id, timer);
       }
@@ -343,7 +346,7 @@ export class Simulation implements SimulationContext {
             : getAltar(state.buildings);
         const baseAngle = source ? tileCenterAngle(source.tileIndex) : tileCenterAngle(0);
         const angle = wrapPositive(baseAngle + (Math.random() * 2 - 1) * 0.11);
-        this.followers.spawn(angle, { wishCooldown: 8 + Math.random() * 8 });
+        this.followers.spawn(angle, { wishCooldown: 20 + Math.random() * 20 });
         state.spawnTimer = 20 + Math.random() * 10;
       }
     } else {

@@ -1,40 +1,41 @@
-import { TAU, clamp01 } from '../core/math';
-import { FollowerState, OUTFIT_COLORS, SKIN_TONES, WISH_COLORS } from '../entities/followers';
+import { TAU, clamp, clamp01 } from '../core/math';
+import { FollowerState, WISH_COLORS } from '../entities/followers';
 import type { Follower } from '../entities/followers';
+import {
+  ACCESSORIES,
+  BODY_SHAPES,
+  EYE_COLORS,
+  FACE_STYLES,
+  HAIR_COLORS,
+  HAIR_STYLES,
+  LEAF_COLORS,
+  OUTFIT_COLORS,
+  OUTFIT_STYLES,
+  SCARF_COLORS,
+  SKIN_TONES,
+} from '../entities/appearance';
 
-const HAIR_COLORS = [
-  '#6d4a3a',
-  '#8a5a3f',
-  '#5b6b4c',
-  '#4c7a6d',
-  '#7b567a',
-  '#b06a45',
-  '#566b8f',
-  '#7a6548',
+interface BodyMetrics {
+  scaleX: number;
+  scaleY: number;
+  headScale: number;
+}
+
+const BODY_METRICS: BodyMetrics[] = [
+  { scaleX: 1, scaleY: 1, headScale: 1 },
+  { scaleX: 1.14, scaleY: 0.94, headScale: 1.06 },
+  { scaleX: 0.88, scaleY: 0.88, headScale: 1.12 },
+  { scaleX: 0.93, scaleY: 1.12, headScale: 0.98 },
 ];
-const SCARF_COLORS = [
-  '#ffd66b',
-  '#f7a8c4',
-  '#8fe3d6',
-  '#ffb38a',
-  '#c9b8ff',
-  '#9ed8ff',
-  '#c7ec8a',
-  '#ffcf9e',
-];
-const EYE_COLORS = [
-  '#2f6f6a',
-  '#6b4a2e',
-  '#4a4f8a',
-  '#7a4a2e',
-  '#2f6f6a',
-  '#3a5f8a',
-  '#4d6b2f',
-  '#7a4a2e',
-];
-const LEAF_COLORS = ['#6fbf66', '#5fae5d', '#8ccf6e', '#58a85a'];
 
 const BODY_OUTLINE = 'rgba(31, 61, 55, 0.22)';
+
+function pickIndex(value: number, length: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return clamp(Math.trunc(value), 0, length - 1);
+}
 
 function shade(hex: string, factor: number): string {
   const clean = hex.replace('#', '');
@@ -193,22 +194,28 @@ function drawGlossyEye(
   rx: number,
   ry: number,
   eyeColor: string,
+  sparkle = false,
 ): void {
   const gradient = ctx.createLinearGradient(x, y - ry, x, y + ry);
-  gradient.addColorStop(0, shade(eyeColor, 0.62));
+  gradient.addColorStop(0, shade(eyeColor, 0.58));
   gradient.addColorStop(0.55, eyeColor);
-  gradient.addColorStop(1, shade(eyeColor, 1.35));
+  gradient.addColorStop(1, shade(eyeColor, 1.42));
   ctx.fillStyle = gradient;
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
   ctx.fill();
+  if (sparkle) {
+    drawSparkle(ctx, x - rx * 0.24, y - ry * 0.32, rx * 0.72, 'rgba(255, 255, 255, 0.96)');
+    drawSparkle(ctx, x + rx * 0.34, y + ry * 0.4, rx * 0.3, 'rgba(255, 255, 255, 0.8)');
+    return;
+  }
   ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
   ctx.beginPath();
-  ctx.ellipse(x - rx * 0.32, y - ry * 0.4, rx * 0.44, ry * 0.36, -0.3, 0, TAU);
+  ctx.ellipse(x - rx * 0.32, y - ry * 0.4, rx * 0.46, ry * 0.37, -0.3, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.74)';
   ctx.beginPath();
-  ctx.arc(x + rx * 0.3, y + ry * 0.4, rx * 0.22, 0, TAU);
+  ctx.arc(x + rx * 0.3, y + ry * 0.4, rx * 0.23, 0, TAU);
   ctx.fill();
 }
 
@@ -218,9 +225,10 @@ function drawClosedEye(
   y: number,
   halfWidth: number,
   height: number,
+  lineWidth = 1.9,
 ): void {
   ctx.strokeStyle = '#3d2b26';
-  ctx.lineWidth = 1.9;
+  ctx.lineWidth = lineWidth;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(x - halfWidth, y + height * 0.25);
@@ -245,15 +253,65 @@ function drawBrow(
   ctx.stroke();
 }
 
+function drawButtons(ctx: CanvasRenderingContext2D, topY: number, bottomY: number): void {
+  ctx.fillStyle = '#fff6e0';
+  ctx.beginPath();
+  ctx.arc(0, topY, 1.45, 0, TAU);
+  ctx.arc(0, bottomY, 1.45, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(80, 50, 30, 0.35)';
+  ctx.beginPath();
+  ctx.arc(0, topY, 0.55, 0, TAU);
+  ctx.arc(0, bottomY, 0.55, 0, TAU);
+  ctx.fill();
+}
+
+function drawOpenMouth(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+): void {
+  ctx.fillStyle = '#7c3f36';
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#f28b8b';
+  ctx.beginPath();
+  ctx.ellipse(x, y + ry * 0.42, rx * 0.6, ry * 0.4, 0, 0, TAU);
+  ctx.fill();
+}
+
+function drawSmile(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+): void {
+  ctx.strokeStyle = '#7c3f36';
+  ctx.lineWidth = 1.7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x, y - 0.8, radius, 0.3, Math.PI - 0.3);
+  ctx.stroke();
+}
+
 export function drawFollowerBody(
   ctx: CanvasRenderingContext2D,
   follower: Follower,
   time: number,
   drawShadow = true,
 ): void {
-  const outfit = OUTFIT_COLORS[follower.outfit] ?? '#e8785a';
-  const skin = SKIN_TONES[follower.skin] ?? '#ffe0c2';
-  const hair = HAIR_COLORS[follower.outfit % HAIR_COLORS.length] ?? '#6d4a3a';
+  const outfit = OUTFIT_COLORS[pickIndex(follower.outfit, OUTFIT_COLORS.length)] ?? '#e8785a';
+  const outfitStyle = pickIndex(follower.outfitStyle, OUTFIT_STYLES.length);
+  const hair = HAIR_COLORS[pickIndex(follower.hair, HAIR_COLORS.length)] ?? '#6d4a3a';
+  const hairStyle = pickIndex(follower.hairStyle, HAIR_STYLES.length);
+  const skin = SKIN_TONES[pickIndex(follower.skin, SKIN_TONES.length)] ?? '#ffe0c2';
+  const bodyShape = pickIndex(follower.body, BODY_SHAPES.length);
+  const faceStyle = pickIndex(follower.face, FACE_STYLES.length);
+  const accessory = pickIndex(follower.accessory, ACCESSORIES.length);
+  const metrics = BODY_METRICS[bodyShape] ?? BODY_METRICS[0];
   const scarf =
     SCARF_COLORS[(follower.outfit + follower.skin) % SCARF_COLORS.length] ?? '#ffd66b';
   const eyeColor =
@@ -296,7 +354,7 @@ export function drawFollowerBody(
   if (drawShadow) {
     ctx.fillStyle = 'rgba(20, 42, 36, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(0, 1, 14, 4.4, 0, 0, TAU);
+    ctx.ellipse(0, 1, 14 * metrics.scaleX, 4.4, 0, 0, TAU);
     ctx.fill();
   }
 
@@ -323,6 +381,7 @@ export function drawFollowerBody(
   } else if (state === FollowerState.Flee) {
     ctx.rotate(-0.15);
   }
+  ctx.scale(metrics.scaleX, metrics.scaleY);
 
   if (held) {
     const kick = Math.sin(time * 11 + follower.seed * 7) * 2.4;
@@ -355,45 +414,209 @@ export function drawFollowerBody(
     ctx.fill();
   }
 
+  if (outfitStyle === 3) {
+    const capeGradient = ctx.createLinearGradient(0, -26, 0, 0);
+    capeGradient.addColorStop(0, shade(outfit, 0.94));
+    capeGradient.addColorStop(1, shade(outfit, 0.68));
+    ctx.fillStyle = capeGradient;
+    ctx.beginPath();
+    ctx.moveTo(-8.5, -24.5);
+    ctx.quadraticCurveTo(-14.5, -18, -16, -6.2);
+    ctx.quadraticCurveTo(-12.8, -3.4, -9.2, -5.6);
+    ctx.quadraticCurveTo(-5, -3.2, 0, -5.2);
+    ctx.quadraticCurveTo(5, -3.2, 9.2, -5.6);
+    ctx.quadraticCurveTo(12.8, -3.4, 16, -6.2);
+    ctx.quadraticCurveTo(14.5, -18, 8.5, -24.5);
+    ctx.quadraticCurveTo(0, -27.5, -8.5, -24.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (outfitStyle === 4) {
+    ctx.fillStyle = shade(outfit, 0.78);
+    ctx.beginPath();
+    ctx.ellipse(0, -24.2, 11.8, 5.8, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+
   const bodyGradient = ctx.createLinearGradient(0, -27, 0, -2);
   bodyGradient.addColorStop(0, shade(outfit, 1.12));
   bodyGradient.addColorStop(0.62, outfit);
   bodyGradient.addColorStop(1, shade(outfit, 0.82));
   ctx.fillStyle = bodyGradient;
   ctx.beginPath();
-  ctx.moveTo(-8.5, -24);
-  ctx.quadraticCurveTo(-12.8, -15, -12.5, -7.5);
-  ctx.quadraticCurveTo(-12.4, -3.2, -5.5, -3.2);
-  ctx.lineTo(5.5, -3.2);
-  ctx.quadraticCurveTo(12.4, -3.2, 12.5, -7.5);
-  ctx.quadraticCurveTo(12.8, -15, 8.5, -24);
-  ctx.quadraticCurveTo(0, -27, -8.5, -24);
+  if (outfitStyle === 2) {
+    ctx.moveTo(-8.5, -24);
+    ctx.quadraticCurveTo(-11.6, -16, -14.6, -5.6);
+    ctx.quadraticCurveTo(-15.2, -2.6, -10.8, -2.6);
+    ctx.lineTo(10.8, -2.6);
+    ctx.quadraticCurveTo(15.2, -2.6, 14.6, -5.6);
+    ctx.quadraticCurveTo(11.6, -16, 8.5, -24);
+    ctx.quadraticCurveTo(0, -27, -8.5, -24);
+  } else {
+    ctx.moveTo(-8.5, -24);
+    ctx.quadraticCurveTo(-12.8, -15, -12.5, -7.5);
+    ctx.quadraticCurveTo(-12.4, -3.2, -5.5, -3.2);
+    ctx.lineTo(5.5, -3.2);
+    ctx.quadraticCurveTo(12.4, -3.2, 12.5, -7.5);
+    ctx.quadraticCurveTo(12.8, -15, 8.5, -24);
+    ctx.quadraticCurveTo(0, -27, -8.5, -24);
+  }
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = BODY_OUTLINE;
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.save();
-  roundedPath(ctx, -11.5, -7.4, 23, 4.4, 2.2);
-  ctx.fillStyle = scarf;
-  ctx.fill();
-  ctx.restore();
-
   ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
   ctx.beginPath();
   ctx.ellipse(-4.8, -16, 2.8, 6.2, 0.22, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = '#fff6e0';
-  ctx.beginPath();
-  ctx.arc(0, -15.2, 1.45, 0, TAU);
-  ctx.arc(0, -11.4, 1.45, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(80, 50, 30, 0.35)';
-  ctx.beginPath();
-  ctx.arc(0, -15.2, 0.55, 0, TAU);
-  ctx.arc(0, -11.4, 0.55, 0, TAU);
-  ctx.fill();
+
+  if (outfitStyle === 0) {
+    ctx.save();
+    roundedPath(ctx, -11.5, -7.4, 23, 4.4, 2.2);
+    ctx.fillStyle = scarf;
+    ctx.fill();
+    ctx.restore();
+    drawButtons(ctx, -15.2, -11.4);
+  } else if (outfitStyle === 1) {
+    const strap = shade(outfit, 1.22);
+    fillRounded(ctx, -6.4, -25.6, 3.4, 11.5, 1.7, strap);
+    fillRounded(ctx, 3.0, -25.6, 3.4, 11.5, 1.7, strap);
+    fillRounded(ctx, -7.2, -17.2, 14.4, 10.2, 3.2, shade(outfit, 1.12));
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.8;
+    roundedPath(ctx, -7.2, -17.2, 14.4, 10.2, 3.2);
+    ctx.stroke();
+    fillRounded(ctx, -3.8, -13.8, 7.6, 4.6, 2.1, shade(outfit, 0.9));
+    ctx.fillStyle = '#ffe6a3';
+    ctx.beginPath();
+    ctx.arc(-5.2, -17.6, 1.15, 0, TAU);
+    ctx.arc(5.2, -17.6, 1.15, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(90, 60, 30, 0.35)';
+    ctx.beginPath();
+    ctx.arc(-5.2, -17.6, 0.45, 0, TAU);
+    ctx.arc(5.2, -17.6, 0.45, 0, TAU);
+    ctx.fill();
+  } else if (outfitStyle === 2) {
+    ctx.fillStyle = '#fffaf0';
+    ctx.beginPath();
+    ctx.ellipse(-3.4, -23.4, 3.4, 2.2, 0.35, 0, TAU);
+    ctx.ellipse(3.4, -23.4, 3.4, 2.2, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = scarf;
+    ctx.beginPath();
+    ctx.moveTo(0, -18.6);
+    ctx.quadraticCurveTo(-5.4, -22.2, -5.8, -18.4);
+    ctx.quadraticCurveTo(-5.4, -14.8, 0, -18.6);
+    ctx.moveTo(0, -18.6);
+    ctx.quadraticCurveTo(5.4, -22.2, 5.8, -18.4);
+    ctx.quadraticCurveTo(5.4, -14.8, 0, -18.6);
+    ctx.fill();
+    ctx.fillStyle = shade(scarf, 0.9);
+    ctx.beginPath();
+    ctx.arc(0, -18.5, 1.5, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.92)';
+    for (const x of [-10.4, -5.2, 0, 5.2, 10.4]) {
+      ctx.beginPath();
+      ctx.arc(x, -3.5, 1.5, 0, TAU);
+      ctx.fill();
+    }
+  } else if (outfitStyle === 3) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(-9.8, -13.2, 1.6, 5.2, 0.3, 0, TAU);
+    ctx.ellipse(9.8, -13.2, 1.6, 5.2, -0.3, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#ffd66b';
+    ctx.beginPath();
+    ctx.arc(0, -22.4, 2.0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff6d8';
+    ctx.beginPath();
+    ctx.arc(-0.5, -22.9, 0.7, 0, TAU);
+    ctx.fill();
+  } else if (outfitStyle === 4) {
+    ctx.save();
+    roundedPath(ctx, -8.6, -27.2, 17.2, 4.8, 2.4);
+    ctx.fillStyle = shade(outfit, 0.86);
+    ctx.fill();
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(-7.6, -12.2);
+    ctx.lineTo(7.6, -12.2);
+    ctx.quadraticCurveTo(6.8, -5.4, 5.2, -5.0);
+    ctx.lineTo(-5.2, -5.0);
+    ctx.quadraticCurveTo(-6.8, -5.4, -7.6, -12.2);
+    ctx.closePath();
+    ctx.fillStyle = shade(outfit, 0.9);
+    ctx.fill();
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff6e0';
+    ctx.lineWidth = 1.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-2.4, -23.6);
+    ctx.lineTo(-2.8, -16.6);
+    ctx.moveTo(2.4, -23.6);
+    ctx.lineTo(2.8, -16.6);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe6a3';
+    ctx.beginPath();
+    ctx.arc(-2.8, -16.1, 1.1, 0, TAU);
+    ctx.arc(2.8, -16.1, 1.1, 0, TAU);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#fffaf0';
+    ctx.beginPath();
+    ctx.ellipse(-3.4, -23.6, 3.4, 2.2, 0.35, 0, TAU);
+    ctx.ellipse(3.4, -23.6, 3.4, 2.2, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = scarf;
+    ctx.beginPath();
+    ctx.arc(0, -22.6, 1.6, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-1.5, -21.6);
+    ctx.lineTo(1.5, -21.6);
+    ctx.lineTo(2.3, -13.4);
+    ctx.lineTo(0, -11.8);
+    ctx.lineTo(-2.3, -13.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = shade(scarf, 0.86);
+    ctx.beginPath();
+    ctx.moveTo(0, -21.0);
+    ctx.lineTo(0.9, -13.6);
+    ctx.lineTo(0, -12.6);
+    ctx.lineTo(-0.9, -13.6);
+    ctx.closePath();
+    ctx.fill();
+    fillRounded(ctx, 4.4, -19.2, 5.2, 4.8, 1.5, shade(outfit, 0.86));
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 0.8;
+    roundedPath(ctx, 4.4, -19.2, 5.2, 4.8, 1.5);
+    ctx.stroke();
+    ctx.save();
+    roundedPath(ctx, -11.8, -8.8, 23.6, 3.8, 1.9);
+    ctx.fillStyle = shade(outfit, 0.62);
+    ctx.fill();
+    ctx.restore();
+    fillRounded(ctx, -2.4, -9.4, 4.8, 5.0, 1.4, '#ffd66b');
+    fillRounded(ctx, -1.2, -8.2, 2.4, 2.6, 0.8, shade(outfit, 0.62));
+  }
 
   const sleeve = shade(outfit, 0.86);
   ctx.strokeStyle = sleeve;
@@ -484,82 +707,194 @@ export function drawFollowerBody(
   hand(leftHand.x, leftHand.y);
   hand(rightHand.x, rightHand.y);
 
-  ctx.save();
-  roundedPath(ctx, -9.4, -27.4, 18.8, 5.6, 2.8);
-  ctx.fillStyle = scarf;
-  ctx.fill();
-  ctx.strokeStyle = BODY_OUTLINE;
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-  ctx.restore();
-  ctx.save();
-  ctx.translate(6.2, -25.4);
-  ctx.rotate(0.14);
-  fillRounded(ctx, 0, 0, 4.2, 10.5, 2.1, shade(scarf, 0.92));
-  ctx.restore();
+  if (outfitStyle === 0 || outfitStyle === 1) {
+    ctx.save();
+    roundedPath(ctx, -9.4, -27.4, 18.8, 5.6, 2.8);
+    ctx.fillStyle = scarf;
+    ctx.fill();
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(6.2, -25.4);
+    ctx.rotate(0.14);
+    fillRounded(ctx, 0, 0, 4.2, 10.5, 2.1, shade(scarf, 0.92));
+    ctx.restore();
+  }
 
   const headCenterY = -38.5;
+  ctx.save();
+  ctx.translate(0, headCenterY);
+  ctx.scale(metrics.headScale, metrics.headScale);
+  ctx.translate(0, -headCenterY);
+
+  if (hairStyle === 1) {
+    ctx.fillStyle = hair;
+    ctx.beginPath();
+    ctx.arc(0, headCenterY - 17.6, 5.6, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, headCenterY - 17.6, 3.6, Math.PI * 1.12, Math.PI * 1.5);
+    ctx.stroke();
+  } else if (hairStyle === 2) {
+    ctx.fillStyle = hair;
+    ctx.save();
+    ctx.translate(-15.4, headCenterY + 3.6);
+    ctx.rotate(0.28);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 4.2, 8.6, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(15.4, headCenterY + 3.6);
+    ctx.rotate(-0.28);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 4.2, 8.6, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   ctx.fillStyle = hair;
   ctx.beginPath();
-  ctx.arc(0, headCenterY - 1.2, 14.2, 0, TAU);
+  ctx.arc(0, headCenterY - 1.2, 14.8, 0, TAU);
   ctx.fill();
 
-  const faceGradient = ctx.createLinearGradient(0, headCenterY - 9, 0, headCenterY + 12);
+  if (hairStyle === 4) {
+    const tufts: Array<[number, number, number, number, number, number]> = [
+      [-11.2, -8.4, -4.8, -12.6, -9.6, -17.2],
+      [-5.4, -12.6, 1.8, -14.6, -2.6, -20.8],
+      [0.6, -14.6, 7.4, -12.6, 4.8, -19.6],
+      [6.4, -12.4, 11.8, -8.2, 11.4, -15.8],
+    ];
+    for (const [x1, y1, x2, y2, x3, y3] of tufts) {
+      ctx.beginPath();
+      ctx.moveTo(x1, headCenterY + y1);
+      ctx.lineTo(x2, headCenterY + y2);
+      ctx.lineTo(x3, headCenterY + y3);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const faceGradient = ctx.createLinearGradient(0, headCenterY - 10, 0, headCenterY + 13);
   faceGradient.addColorStop(0, shade(skin, 1.05));
   faceGradient.addColorStop(1, shade(skin, 0.94));
   ctx.fillStyle = faceGradient;
   ctx.beginPath();
-  ctx.ellipse(0, headCenterY + 1.2, 11.8, 11.4, 0, 0, TAU);
+  ctx.ellipse(0, headCenterY + 1.4, 12.4, 12.0, 0, 0, TAU);
   ctx.fill();
 
   ctx.fillStyle = hair;
   ctx.beginPath();
-  ctx.arc(-8.6, headCenterY - 7.4, 5.4, 0, TAU);
-  ctx.arc(-1.4, headCenterY - 9.6, 5.8, 0, TAU);
-  ctx.arc(6.8, headCenterY - 8.2, 5.2, 0, TAU);
+  ctx.arc(-9.0, headCenterY - 7.8, 5.7, 0, TAU);
+  ctx.arc(-1.4, headCenterY - 10.2, 6.1, 0, TAU);
+  ctx.arc(7.2, headCenterY - 8.6, 5.5, 0, TAU);
   ctx.fill();
   ctx.beginPath();
-  ctx.ellipse(-12.4, headCenterY + 1.8, 3.6, 7.2, 0.16, 0, TAU);
-  ctx.ellipse(12.4, headCenterY + 1.8, 3.6, 7.2, -0.16, 0, TAU);
+  ctx.ellipse(-12.9, headCenterY + 2.0, 3.8, 7.6, 0.16, 0, TAU);
+  ctx.ellipse(12.9, headCenterY + 2.0, 3.8, 7.6, -0.16, 0, TAU);
   ctx.fill();
+
+  if (hairStyle === 5) {
+    ctx.fillStyle = hair;
+    ctx.beginPath();
+    ctx.moveTo(-11.4, headCenterY - 6.4);
+    ctx.quadraticCurveTo(-5.0, headCenterY - 16.2, 9.8, headCenterY - 8.6);
+    ctx.quadraticCurveTo(4.0, headCenterY - 10.2, -1.8, headCenterY - 5.4);
+    ctx.quadraticCurveTo(-6.8, headCenterY - 2.8, -11.4, headCenterY - 6.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-5.4, headCenterY - 12.4);
+    ctx.quadraticCurveTo(0.4, headCenterY - 12.6, 5.2, headCenterY - 10.2);
+    ctx.stroke();
+  }
+
+  if (hairStyle === 1) {
+    ctx.fillStyle = scarf;
+    ctx.beginPath();
+    ctx.ellipse(0, headCenterY - 13.9, 4.8, 1.7, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(-1.4, headCenterY - 14.2, 1.6, 0.5, 0, 0, TAU);
+    ctx.fill();
+  } else if (hairStyle === 2) {
+    ctx.fillStyle = scarf;
+    ctx.beginPath();
+    ctx.arc(-12.8, headCenterY - 1.0, 2.1, 0, TAU);
+    ctx.arc(12.8, headCenterY - 1.0, 2.1, 0, TAU);
+    ctx.fill();
+  }
 
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, headCenterY - 1.2, 11.2, Math.PI * 1.12, Math.PI * 1.42);
+  ctx.arc(0, headCenterY - 1.2, 11.8, Math.PI * 1.12, Math.PI * 1.42);
   ctx.stroke();
 
-  const sproutSway = Math.sin(time * 1.6 + follower.seed * 8) * 0.08;
-  ctx.save();
-  ctx.translate(1.5, headCenterY - 14.2);
-  ctx.rotate(sproutSway);
-  ctx.strokeStyle = '#4f8f4f';
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 2);
-  ctx.quadraticCurveTo(0.5, -4, 2.2, -7.2);
-  ctx.stroke();
-  ctx.fillStyle = leafColor;
-  ctx.beginPath();
-  ctx.ellipse(5.2, -8.2, 4.4, 2.7, -0.5, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = shade(leafColor, 0.9);
-  ctx.beginPath();
-  ctx.ellipse(-1.8, -6.2, 3.8, 2.3, 0.6, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(2.6, -8.2);
-  ctx.lineTo(7.2, -9.2);
-  ctx.stroke();
+  if (hairStyle === 3) {
+    const sway = Math.sin(time * 2.2 + follower.seed * 7) * 0.12;
+    ctx.save();
+    ctx.translate(0, headCenterY - 13.4);
+    ctx.rotate(sway);
+    ctx.fillStyle = hair;
+    ctx.beginPath();
+    ctx.moveTo(-1.6, 0.6);
+    ctx.quadraticCurveTo(-3.4, -6.8, 2.6, -9.0);
+    ctx.quadraticCurveTo(1.2, -5.2, 3.4, 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0.6, -2.2);
+    ctx.quadraticCurveTo(0.8, -5.2, 2.0, -7.0);
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  const accessory = follower.outfit % 4;
-  if (accessory === 1) {
-    const fx = -9.2;
-    const fy = headCenterY - 8.4;
+  const accessorySway = Math.sin(time * 1.6 + follower.seed * 8) * 0.08;
+  if (accessory === 0) {
+    const sproutX = hairStyle === 1 ? 4.6 : hairStyle === 3 ? -4.2 : 1.5;
+    const sproutRot = (hairStyle === 1 ? 0.22 : hairStyle === 3 ? -0.24 : 0) + accessorySway;
+    ctx.save();
+    ctx.translate(sproutX, headCenterY - 13.6);
+    ctx.rotate(sproutRot);
+    ctx.strokeStyle = '#4f8f4f';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.quadraticCurveTo(0.5, -4, 2.2, -7.2);
+    ctx.stroke();
+    ctx.fillStyle = leafColor;
+    ctx.beginPath();
+    ctx.ellipse(5.2, -8.2, 4.4, 2.7, -0.5, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = shade(leafColor, 0.9);
+    ctx.beginPath();
+    ctx.ellipse(-1.8, -6.2, 3.8, 2.3, 0.6, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(2.6, -8.2);
+    ctx.lineTo(7.2, -9.2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (accessory === 1) {
+    const fx = -8.6;
+    const fy = headCenterY - 13.0;
     ctx.fillStyle = scarf;
     for (let index = 0; index < 5; index += 1) {
       const angle = (index / 5) * TAU + 0.3;
@@ -580,99 +915,146 @@ export function drawFollowerBody(
     ctx.arc(fx, fy, 1.7, 0, TAU);
     ctx.fill();
   } else if (accessory === 2) {
-    drawSparkle(ctx, 9.8, headCenterY - 8.8, 3.4, '#ffe08a');
+    drawSparkle(ctx, 9.6, headCenterY - 11.8, 3.6, '#ffe08a');
+    drawSparkle(ctx, 9.6, headCenterY - 11.8, 1.4, '#fffaf0');
   } else if (accessory === 3) {
     ctx.fillStyle = '#f28b5b';
     ctx.beginPath();
-    ctx.arc(-7.5, headCenterY - 9.6, 2.6, 0, TAU);
+    ctx.arc(-7.4, headCenterY - 12.6, 2.8, 0, TAU);
     ctx.fill();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
     ctx.beginPath();
-    ctx.arc(-8.2, headCenterY - 10.3, 0.8, 0, TAU);
+    ctx.arc(-8.2, headCenterY - 13.4, 0.9, 0, TAU);
     ctx.fill();
-  }
-  ctx.restore();
-
-  const eyeY = headCenterY + 1.6;
-  const mouthY = headCenterY + 7.6;
-  const cheekY = headCenterY + 5.4;
-  const eyeOffset = 4.9;
-  const browColor = shade(hair, 0.72);
-  const mouthColor = '#7c3f36';
-
-  if (held) {
-    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.1, 4.0, eyeColor);
-    drawGlossyEye(ctx, eyeOffset, eyeY, 3.1, 4.0, eyeColor);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.2, 2.6, -1.1, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.2, 2.6, 1.1, browColor);
-    ctx.fillStyle = mouthColor;
+    ctx.fillStyle = leafColor;
     ctx.beginPath();
-    ctx.ellipse(0, mouthY, 2.3, 3.0, 0, 0, TAU);
+    ctx.ellipse(-5.8, headCenterY - 15.2, 2.2, 1.1, -0.5, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = '#f28b8b';
+  } else if (accessory === 4) {
+    const bx = 8.6;
+    const by = headCenterY - 12.2;
+    ctx.fillStyle = scarf;
     ctx.beginPath();
-    ctx.ellipse(0, mouthY + 1.2, 1.4, 1.2, 0, 0, TAU);
+    ctx.moveTo(bx, by);
+    ctx.quadraticCurveTo(bx - 5.4, by - 3.4, bx - 5.8, by - 0.2);
+    ctx.quadraticCurveTo(bx - 5.4, by + 3.0, bx, by);
+    ctx.moveTo(bx, by);
+    ctx.quadraticCurveTo(bx + 5.4, by - 3.4, bx + 5.8, by - 0.2);
+    ctx.quadraticCurveTo(bx + 5.4, by + 3.0, bx, by);
     ctx.fill();
-  } else if (basking) {
-    drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.5, 2.7);
-    drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.5, 2.7);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.2, 2.6, 0.4, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.2, 2.6, -0.4, browColor);
-    ctx.fillStyle = mouthColor;
+    ctx.fillStyle = shade(scarf, 0.86);
     ctx.beginPath();
-    ctx.ellipse(0, mouthY + 0.2, 3.2, 2.8, 0, 0, TAU);
+    ctx.arc(bx, by, 1.6, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = '#f28b8b';
+  } else if (accessory === 6) {
+    ctx.fillStyle = scarf;
     ctx.beginPath();
-    ctx.ellipse(0, mouthY + 1.4, 1.9, 1.2, 0, 0, TAU);
+    ctx.arc(0, headCenterY - 9.8, 12.2, Math.PI, TAU);
+    ctx.closePath();
     ctx.fill();
-  } else if (blinking || (state === FollowerState.Worship && follower.arrived)) {
-    drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.0, 2.1);
-    drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.0, 2.1);
-    ctx.strokeStyle = mouthColor;
+    ctx.strokeStyle = BODY_OUTLINE;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.fillStyle = shade(scarf, 0.86);
+    ctx.beginPath();
+    ctx.moveTo(1.4, headCenterY - 9.8);
+    ctx.quadraticCurveTo(11.0, headCenterY - 11.4, 19.4, headCenterY - 8.4);
+    ctx.quadraticCurveTo(17.4, headCenterY - 5.8, 12.0, headCenterY - 6.2);
+    ctx.quadraticCurveTo(6.2, headCenterY - 6.8, 1.4, headCenterY - 9.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = shade(scarf, 1.12);
+    ctx.beginPath();
+    ctx.arc(0, headCenterY - 21.8, 1.8, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, mouthY - 0.8, 2.3, 0.3, Math.PI - 0.3);
+    ctx.arc(0, headCenterY - 9.8, 9.6, Math.PI * 1.12, Math.PI * 1.4);
     ctx.stroke();
+  } else if (accessory === 7) {
+    ctx.strokeStyle = '#8a5a3a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-13.6, headCenterY - 9.0);
+    ctx.quadraticCurveTo(0, headCenterY - 13.0, 13.6, headCenterY - 9.0);
+    ctx.stroke();
+    for (const gx of [-5.4, 5.4]) {
+      ctx.fillStyle = '#8a5a3a';
+      ctx.beginPath();
+      ctx.arc(gx, headCenterY - 12.6, 4.6, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#bfe8ff';
+      ctx.beginPath();
+      ctx.arc(gx, headCenterY - 12.6, 3.3, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.beginPath();
+      ctx.ellipse(gx - 1.1, headCenterY - 13.7, 1.2, 0.8, -0.4, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#8a5a3a';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(-1.4, headCenterY - 12.2);
+    ctx.quadraticCurveTo(0, headCenterY - 13.2, 1.4, headCenterY - 12.2);
+    ctx.stroke();
+  }
+
+  const eyeY = headCenterY + 1.8;
+  const mouthY = headCenterY + 8.2;
+  const cheekY = headCenterY + 6.0;
+  const eyeOffset = 5.2;
+  const browColor = shade(hair, 0.72);
+  const mouthColor = '#7c3f36';
+  const sparkleEyes = faceStyle === 1;
+  const smileEyes = faceStyle === 2;
+  const catMouth = faceStyle === 3;
+  const coolEyes = faceStyle === 4;
+
+  if (held) {
+    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.3, 4.3, eyeColor, sparkleEyes);
+    drawGlossyEye(ctx, eyeOffset, eyeY, 3.3, 4.3, eyeColor, sparkleEyes);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.6, 2.7, -1.1, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.7, 1.1, browColor);
+    drawOpenMouth(ctx, 0, mouthY, 2.4, 3.1);
+  } else if (basking) {
+    drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.7, 2.9);
+    drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.7, 2.9);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.6, 2.7, 0.4, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.7, -0.4, browColor);
+    drawOpenMouth(ctx, 0, mouthY + 0.2, 3.3, 2.9);
+  } else if (blinking || (state === FollowerState.Worship && follower.arrived)) {
+    drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.2, 2.2);
+    drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.2, 2.2);
+    drawSmile(ctx, 0, mouthY, 2.5);
   } else if (state === FollowerState.Rest && follower.arrived) {
-    drawClosedEye(ctx, -eyeOffset, eyeY + 0.5, 3.0, 1.8);
-    drawClosedEye(ctx, eyeOffset, eyeY + 0.5, 3.0, 1.8);
+    drawClosedEye(ctx, -eyeOffset, eyeY + 0.5, 3.2, 1.9);
+    drawClosedEye(ctx, eyeOffset, eyeY + 0.5, 3.2, 1.9);
     ctx.fillStyle = mouthColor;
     ctx.beginPath();
     ctx.ellipse(0, mouthY, 1.5, 1.9, 0, 0, TAU);
     ctx.fill();
   } else if (state === FollowerState.Flee) {
-    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.0, 3.7, eyeColor);
-    drawGlossyEye(ctx, eyeOffset, eyeY, 3.0, 3.7, eyeColor);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.0, 2.7, 1.3, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.0, 2.7, -1.3, browColor);
-    ctx.fillStyle = mouthColor;
-    ctx.beginPath();
-    ctx.ellipse(0, mouthY, 2.2, 2.9, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#f28b8b';
-    ctx.beginPath();
-    ctx.ellipse(0, mouthY + 1.2, 1.3, 1.1, 0, 0, TAU);
-    ctx.fill();
+    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.2, 4.0, eyeColor, sparkleEyes);
+    drawGlossyEye(ctx, eyeOffset, eyeY, 3.2, 4.0, eyeColor, sparkleEyes);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.4, 2.8, 1.3, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.4, 2.8, -1.3, browColor);
+    drawOpenMouth(ctx, 0, mouthY, 2.3, 3.0);
   } else if (state === FollowerState.Cheer) {
-    drawGlossyEye(ctx, -eyeOffset, eyeY, 2.9, 3.7, eyeColor);
-    drawGlossyEye(ctx, eyeOffset, eyeY, 2.9, 3.7, eyeColor);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.3, 2.5, -0.5, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.3, 2.5, 0.5, browColor);
-    ctx.fillStyle = mouthColor;
-    ctx.beginPath();
-    ctx.ellipse(0, mouthY + 0.2, 2.9, 3.0, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#f28b8b';
-    ctx.beginPath();
-    ctx.ellipse(0, mouthY + 1.4, 1.7, 1.2, 0, 0, TAU);
-    ctx.fill();
+    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.1, 4.0, eyeColor, sparkleEyes);
+    drawGlossyEye(ctx, eyeOffset, eyeY, 3.1, 4.0, eyeColor, sparkleEyes);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.7, 2.6, -0.5, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.7, 2.6, 0.5, browColor);
+    drawOpenMouth(ctx, 0, mouthY + 0.2, 3.0, 3.1);
   } else if (state === FollowerState.Work && follower.arrived) {
-    drawGlossyEye(ctx, -eyeOffset, eyeY, 2.7, 3.3, eyeColor);
-    drawGlossyEye(ctx, eyeOffset, eyeY, 2.7, 3.3, eyeColor);
-    drawBrow(ctx, -eyeOffset, eyeY - 5.8, 2.5, 0.9, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 5.8, 2.5, -0.9, browColor);
+    drawGlossyEye(ctx, -eyeOffset, eyeY, 2.9, 3.6, eyeColor, sparkleEyes);
+    drawGlossyEye(ctx, eyeOffset, eyeY, 2.9, 3.6, eyeColor, sparkleEyes);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.2, 2.6, 0.9, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.2, 2.6, -0.9, browColor);
     ctx.strokeStyle = mouthColor;
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
@@ -680,35 +1062,97 @@ export function drawFollowerBody(
     ctx.moveTo(-2, mouthY);
     ctx.quadraticCurveTo(0, mouthY + 1.2, 2, mouthY);
     ctx.stroke();
-    drawDropShape(ctx, 10.5, eyeY - 5.4 + Math.sin(time * 4 + follower.seed * 5) * 1.2, 2.6, 'rgba(120, 200, 245, 0.85)');
-  } else {
-    drawGlossyEye(ctx, -eyeOffset, eyeY, 2.8, 3.6, eyeColor);
-    drawGlossyEye(ctx, eyeOffset, eyeY, 2.8, 3.6, eyeColor);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.1, 2.4, 0.25, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.1, 2.4, -0.25, browColor);
+    drawDropShape(
+      ctx,
+      10.5,
+      eyeY - 5.4 + Math.sin(time * 4 + follower.seed * 5) * 1.2,
+      2.6,
+      'rgba(120, 200, 245, 0.85)',
+    );
+  } else if (smileEyes) {
+    drawClosedEye(ctx, -eyeOffset, eyeY + 0.2, 3.9, 3.1, 2.3);
+    drawClosedEye(ctx, eyeOffset, eyeY + 0.2, 3.9, 3.1, 2.3);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.3, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.3, browColor);
+    drawOpenMouth(ctx, 0, mouthY, 2.5, 2.2);
+  } else if (coolEyes) {
+    drawGlossyEye(ctx, -eyeOffset, eyeY + 0.3, 2.9, 3.3, eyeColor);
+    drawGlossyEye(ctx, eyeOffset, eyeY + 0.3, 2.9, 3.3, eyeColor);
+    drawBrow(ctx, -eyeOffset, eyeY - 5.8, 2.8, -0.9, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 5.8, 2.8, 0.9, browColor);
     ctx.strokeStyle = mouthColor;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.7;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, mouthY - 0.8, 2.4, 0.3, Math.PI - 0.3);
+    ctx.moveTo(-2.2, mouthY);
+    ctx.quadraticCurveTo(0.4, mouthY + 1.5, 2.8, mouthY - 0.5);
+    ctx.stroke();
+  } else {
+    drawGlossyEye(ctx, -eyeOffset, eyeY, 3.1, 4.1, eyeColor, sparkleEyes);
+    drawGlossyEye(ctx, eyeOffset, eyeY, 3.1, 4.1, eyeColor, sparkleEyes);
+    drawBrow(ctx, -eyeOffset, eyeY - 6.6, 2.5, 0.25, browColor);
+    drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.5, -0.25, browColor);
+    if (catMouth) {
+      ctx.strokeStyle = mouthColor;
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-1.5, mouthY - 0.8, 1.7, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(1.5, mouthY - 0.8, 1.7, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    } else {
+      drawSmile(ctx, 0, mouthY, 2.6);
+    }
+  }
+
+  const blushAlpha = basking ? 0.66 : held ? 0.5 : 0.42;
+  ctx.fillStyle = `rgba(238, 124, 97, ${blushAlpha})`;
+  ctx.beginPath();
+  ctx.ellipse(-8.8, cheekY, basking ? 3.2 : 2.8, basking ? 2.1 : 1.8, 0, 0, TAU);
+  ctx.ellipse(8.8, cheekY, basking ? 3.2 : 2.8, basking ? 2.1 : 1.8, 0, 0, TAU);
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+export function drawFollowerNameplate(
+  ctx: CanvasRenderingContext2D,
+  follower: Follower,
+  selected = false,
+): void {
+  const name = follower.name.trim();
+  if (name.length === 0) {
+    return;
+  }
+  ctx.save();
+  ctx.font = '700 9px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const maxWidth = 88;
+  let label = name;
+  if (ctx.measureText(label).width > maxWidth) {
+    while (label.length > 1 && ctx.measureText(`${label}…`).width > maxWidth) {
+      label = label.slice(0, -1);
+    }
+    label = `${label}…`;
+  }
+  const width = Math.max(20, ctx.measureText(label).width + 11);
+  const height = 12.5;
+  const y = 13.5;
+  ctx.fillStyle = selected ? 'rgba(255, 224, 138, 0.96)' : 'rgba(20, 46, 42, 0.66)';
+  roundedPath(ctx, -width / 2, y - height / 2, width, height, height / 2);
+  ctx.fill();
+  if (selected) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.2;
+    roundedPath(ctx, -width / 2, y - height / 2, width, height, height / 2);
     ctx.stroke();
   }
-
-  if (!held) {
-    const blushAlpha = basking ? 0.66 : 0.4;
-    ctx.fillStyle = `rgba(238, 124, 97, ${blushAlpha})`;
-    ctx.beginPath();
-    ctx.ellipse(-8.4, cheekY, basking ? 3.0 : 2.6, basking ? 2.0 : 1.7, 0, 0, TAU);
-    ctx.ellipse(8.4, cheekY, basking ? 3.0 : 2.6, basking ? 2.0 : 1.7, 0, 0, TAU);
-    ctx.fill();
-  } else {
-    ctx.fillStyle = 'rgba(238, 124, 97, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(-8.4, cheekY, 2.6, 1.7, 0, 0, TAU);
-    ctx.ellipse(8.4, cheekY, 2.6, 1.7, 0, 0, TAU);
-    ctx.fill();
-  }
-
+  ctx.fillStyle = selected ? '#4a3410' : '#fff7e6';
+  ctx.fillText(label, 0, y + 0.4);
   ctx.restore();
 }
 
@@ -716,6 +1160,7 @@ export function drawFollowerOverlays(
   ctx: CanvasRenderingContext2D,
   follower: Follower,
   time: number,
+  selected = false,
 ): void {
   const held = follower.held;
   const basking =
@@ -777,10 +1222,7 @@ export function drawFollowerOverlays(
     ctx.textBaseline = 'middle';
     ctx.fillText('!', 19, y + 0.5);
     drawSparkle(ctx, -19, y + 4, 4, 'rgba(255, 224, 138, 0.95)');
-    return;
-  }
-
-  if (basking) {
+  } else if (basking) {
     const floatA = Math.sin(time * 1.7 + follower.seed * 9);
     const floatB = Math.sin(time * 1.4 + follower.seed * 5 + 1.7);
     ctx.save();
@@ -804,9 +1246,7 @@ export function drawFollowerOverlays(
     ctx.restore();
     drawSparkle(ctx, 11, -73 + floatA * 1.5, 3.4, 'rgba(255, 224, 138, 0.95)');
     drawHeartShape(ctx, -12 + floatB * 1.5, -73, 4.6, 'rgba(255, 150, 150, 0.88)');
-  }
-
-  if (follower.state === FollowerState.Flee) {
+  } else if (follower.state === FollowerState.Flee) {
     const y = -62 - hop;
     ctx.fillStyle = '#ee7c61';
     ctx.beginPath();
@@ -841,4 +1281,6 @@ export function drawFollowerOverlays(
     fillRounded(ctx, -12, barY, 24, 4, 2, 'rgba(20, 45, 45, 0.28)');
     fillRounded(ctx, -12, barY, 24 * clamp01(follower.energy / 100), 4, 2, '#ee7c61');
   }
+
+  drawFollowerNameplate(ctx, follower, selected);
 }

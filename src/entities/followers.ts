@@ -5,6 +5,15 @@ import {
   tileIndexAtAngle,
   wrapPositive,
 } from '../world/arc';
+import {
+  OUTFIT_COLORS,
+  SKIN_TONES,
+  clampLookValue,
+  defaultFollowerLook,
+} from './appearance';
+import type { FollowerLook } from './appearance';
+
+export { OUTFIT_COLORS, SKIN_TONES };
 
 export enum FollowerState {
   Idle = 'idle',
@@ -38,11 +47,22 @@ export interface Follower {
   held: boolean;
   heldLift: number;
   outfit: number;
+  outfitStyle: number;
+  hair: number;
+  hairStyle: number;
   skin: number;
+  body: number;
+  face: number;
+  accessory: number;
+  sunRewardCooldown: number;
   speed: number;
   seed: number;
   spawnAnim: number;
 }
+
+export const WISH_REWARD = 3;
+export const WISH_COOLDOWN_MIN = 55;
+export const WISH_COOLDOWN_MAX = 80;
 
 export const FOLLOWER_NAMES = [
   '露露',
@@ -62,19 +82,6 @@ export const FOLLOWER_NAMES = [
   '綿綿',
   '柚柚',
 ];
-
-export const OUTFIT_COLORS = [
-  '#e8785a',
-  '#2f9d94',
-  '#7a6bd6',
-  '#e3a53a',
-  '#d95f8a',
-  '#4f8fd9',
-  '#7bb05a',
-  '#c96a3a',
-];
-
-export const SKIN_TONES = ['#ffe0c2', '#f7c9a3', '#e8b48c', '#d69b78'];
 
 export const STATE_LABELS: Record<FollowerState, string> = {
   [FollowerState.Idle]: '發呆',
@@ -105,10 +112,18 @@ export interface FollowerSpawnOptions {
   stateTimer?: number;
   jobId?: number | null;
   energy?: number;
+  look?: Partial<FollowerLook>;
 }
 
 export function createFollower(id: number, angle: number, options: FollowerSpawnOptions = {}): Follower {
   const fallbackName = FOLLOWER_NAMES[id % FOLLOWER_NAMES.length];
+  const look = defaultFollowerLook(id);
+  for (const field of Object.keys(look) as Array<keyof FollowerLook>) {
+    const value = options.look?.[field];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      look[field] = clampLookValue(field, value);
+    }
+  }
   return {
     id,
     name: options.name ?? fallbackName,
@@ -128,8 +143,15 @@ export function createFollower(id: number, angle: number, options: FollowerSpawn
     sunJoy: 0,
     held: false,
     heldLift: 0,
-    outfit: id % OUTFIT_COLORS.length,
-    skin: (id * 3) % SKIN_TONES.length,
+    outfit: look.outfit,
+    outfitStyle: look.outfitStyle,
+    hair: look.hair,
+    hairStyle: look.hairStyle,
+    skin: look.skin,
+    body: look.body,
+    face: look.face,
+    accessory: look.accessory,
+    sunRewardCooldown: 0,
     speed: 0.095 + ((id * 13) % 7) * 0.0015,
     seed: ((id * 97) % 1000) / 1000,
     spawnAnim: 0,
