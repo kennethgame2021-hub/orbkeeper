@@ -52,6 +52,10 @@ const BUILDING_SWATCHES: Record<BuildingType, string> = {
   orchard: 'linear-gradient(140deg, #a8d67a, #e8785a)',
   house: 'linear-gradient(140deg, #ffd8b8, #e8785a)',
   watchtower: 'linear-gradient(140deg, #d7dde2, #7c8b99)',
+  campfire: 'linear-gradient(140deg, #ffd27a, #e8613a)',
+  fountain: 'linear-gradient(140deg, #bfe8ff, #3f95db)',
+  totem: 'linear-gradient(140deg, #d9a86c, #8a5a3a)',
+  dock: 'linear-gradient(140deg, #d9c39a, #4f8fd9)',
 };
 
 const TILE_STATUS_LABELS = {
@@ -949,33 +953,56 @@ export class Game {
       const def = BUILDING_DEFS[building.type];
       const center = tileCenterAngle(building.tileIndex);
       const upgradeCost = getUpgradeCost(def, building.level);
+      const altar = sim.buildings.getAltar();
+      const blockedByAltar =
+        building.type !== 'altar' &&
+        upgradeCost !== null &&
+        (altar?.level ?? 0) < building.level + 1;
       let stats: Array<[string, string]>;
-      if (building.type === 'altar') {
+      if (building.type === 'altar' || building.type === 'totem') {
         const worshipers = sim.followers.countWorshipers(building.id);
         const slots = levelValue(def.worshipSlots, building.level, 2);
         const faithRate =
-          levelValue(def.faithPerWorshipper, building.level, 0.05) * worshipers;
+          levelValue(def.faithPerWorshipper, building.level, 0.02) * worshipers;
         const manaRate =
-          levelValue(def.manaPerWorshipper, building.level, 0.22) * worshipers;
+          levelValue(def.manaPerWorshipper, building.level, 0.06) * worshipers;
         stats = [
           ['崇拜者', `${worshipers} / ${slots}`],
-          ['信仰產出', `+${faithRate.toFixed(1)} / 秒`],
-          ['魔力加成', `+${manaRate.toFixed(1)} / 秒`],
-          ['魔力上限', `${Math.round(state.resources.manaMax)}`],
+          ['信仰產出', `+${faithRate.toFixed(2)} / 秒`],
+          ['魔力加成', `+${manaRate.toFixed(2)} / 秒`],
+          building.type === 'altar'
+            ? ['魔力上限', `${Math.round(state.resources.manaMax)}`]
+            : ['等級', `Lv.${building.level} / ${def.maxLevel}`],
         ];
-      } else if (building.type === 'farm' || building.type === 'orchard') {
+      } else if (
+        building.type === 'farm' ||
+        building.type === 'orchard' ||
+        building.type === 'dock'
+      ) {
         const active = sim.buildings.getActiveWorkers(building.id).length;
         const assigned = sim.buildings.getAssignedWorkers(building.id).length;
         const slots = levelValue(def.workerSlots, building.level, 1);
         const baseYield = levelValue(def.harvestFaith, building.level, 5);
         const bonus = sim.buildings.getHarvestBonusAt(center);
         const yieldAmount = Math.round(baseYield * (1 + bonus));
-        stats = [
-          ['作物', `${Math.round(building.crop * 100)}%`],
-          ['能量', `${Math.round(building.power * 100)}%`],
-          ['工人', `${assigned} / ${slots}${active > 0 ? '・工作中' : ''}`],
-          ['收成', `+${yieldAmount} 信仰`],
-        ];
+        const hasWater =
+          building.type !== 'dock' || sim.world.hasWaterAdjacent(building.tileIndex);
+        const workingLabel = active > 0 && hasWater ? '・工作中' : '';
+        if (building.type === 'dock') {
+          stats = [
+            ['漁獲', `${Math.round(building.crop * 100)}%`],
+            ['水源', hasWater ? '有' : '無（需緊鄰水域）'],
+            ['漁夫', `${assigned} / ${slots}${workingLabel}`],
+            ['收成', `+${yieldAmount} 信仰`],
+          ];
+        } else {
+          stats = [
+            ['作物', `${Math.round(building.crop * 100)}%`],
+            ['能量', `${Math.round(building.power * 100)}%`],
+            ['工人', `${assigned} / ${slots}${workingLabel}`],
+            ['收成', `+${yieldAmount} 信仰`],
+          ];
+        }
       } else if (building.type === 'house') {
         const cap = levelValue(def.popCapBonus, building.level, 2);
         stats = [
@@ -984,7 +1011,7 @@ export class Game {
           ['類型', '居住'],
           ['狀態', building.blessTimer > 0 ? '祝福中' : '運作中'],
         ];
-      } else {
+      } else if (building.type === 'watchtower') {
         const radius = levelValue(def.calmRadius, building.level, 5);
         const bonus = Math.round(levelValue(def.harvestBonus, building.level, 0.1) * 100);
         stats = [
@@ -992,6 +1019,32 @@ export class Game {
           ['收成加成', `+${bonus}%`],
           ['等級', `Lv.${building.level} / ${def.maxLevel}`],
           ['類型', '守護'],
+        ];
+      } else if (building.type === 'fountain') {
+        const raining = sim.buildings.isRainingAt(center);
+        const radiusScale = raining ? (def.rainRadiusMultiplier ?? 1) : 1;
+        const boostScale = raining ? (def.rainBoostMultiplier ?? 1) : 1;
+        const radius = levelValue(def.auraRadius, building.level, 2.5) * radiusScale;
+        const refresh = levelValue(def.refreshPerSec, building.level, 0.7) * boostScale;
+        const restBoost =
+          1 + (levelValue(def.restBoost, building.level, 1.25) - 1) * boostScale;
+        stats = [
+          ['半徑', `${radius.toFixed(1)} 格`],
+          ['體力回復', `+${refresh.toFixed(1)} / 秒`],
+          ['休息加成', `×${restBoost.toFixed(2)}`],
+          ['天氣', raining ? '降雨加成中' : '晴朗'],
+        ];
+      } else {
+        const radius = levelValue(def.auraRadius, building.level, 2.5);
+        const wishBoost = Math.round(levelValue(def.wishBoost, building.level, 0.5) * 100);
+        const recovery = levelValue(def.restRecovery, building.level, 12);
+        const cozySlots = levelValue(def.cozySlots, building.level, 2);
+        const visitors = sim.buildings.countCampfireVisitors(building.id);
+        stats = [
+          ['半徑', `${radius.toFixed(1)} 格`],
+          ['願望加速', `+${wishBoost}%`],
+          ['休息回復', `${recovery} / 秒`],
+          ['圍爐人數', `${visitors} / ${cozySlots}`],
         ];
       }
 
@@ -1007,11 +1060,17 @@ export class Game {
         upgrade: {
           buildingId: building.id,
           maxed: upgradeCost === null,
-          canAfford: upgradeCost !== null && state.resources.faith + 1e-6 >= upgradeCost,
+          blocked: blockedByAltar,
+          canAfford:
+            upgradeCost !== null &&
+            !blockedByAltar &&
+            state.resources.faith + 1e-6 >= upgradeCost,
           label:
             upgradeCost === null
               ? '已達最高等級'
-              : `升級至 Lv.${building.level + 1}（${upgradeCost} 信仰）`,
+              : blockedByAltar
+                ? `需要神壇 Lv.${building.level + 1}`
+                : `升級至 Lv.${building.level + 1}（${upgradeCost} 信仰）`,
         },
       };
     }
@@ -1037,7 +1096,7 @@ export class Game {
     let description = '在星球上生活，會自動找工作、崇拜與散步。';
     if (follower.held) {
       description =
-        '被你抓在半空中！放到農田或果園會指派工作，放到神壇會去崇拜，放到民居會休息。';
+        '被你抓在半空中！放到農田、果園或漁港會指派工作，放到神壇或圖騰會去崇拜，放到民居、噴泉或營火會休息。';
     } else if (follower.blessedTimer > 0) {
       description = '沐浴在祝福中，工作速度提升，散發著金色光芒。';
     } else if (follower.state === FollowerState.Flee) {
@@ -1045,9 +1104,13 @@ export class Game {
     } else if (follower.wish) {
       description = `頭上的氣泡是願望「${WISH_LABELS[follower.wish]}」，在附近施放對應神蹟可獲得 ${WISH_REWARD} 信仰。`;
     } else if (follower.state === FollowerState.Work) {
-      description = '正在照料作物；降雨或日照能為農田補充能量。';
+      description = '正在辛勤工作；降雨或日照能為農田補充能量，漁港則需要緊鄰水域。';
     } else if (follower.state === FollowerState.Worship) {
-      description = '正在神壇旁崇拜，持續產生信仰並加快魔力回復。';
+      description = '正在崇拜，持續產生信仰並加快魔力回復。';
+    } else if (follower.state === FollowerState.Cozy) {
+      description = '正在營火旁圍爐取暖，暖呼呼地放鬆，願望冷卻加快。';
+    } else if (follower.state === FollowerState.Rest) {
+      description = '正在休息恢復體力；在噴泉旁休息更有效率，下雨時效果加倍。';
     }
 
     const outfit = OUTFIT_COLORS[follower.outfit] ?? '#e8785a';

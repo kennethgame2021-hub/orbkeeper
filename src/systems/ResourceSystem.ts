@@ -1,24 +1,19 @@
 import { clamp } from '../core/math';
-import { BUILDING_DEFS, levelValue } from '../entities/buildings';
 import type { Resources } from './GameState';
 
 export const BASE_MANA_REGEN = 0.35;
 export const SUN_MANA_REGEN = 0.1;
 
 export interface ResourceTickInfo {
-  worshipers: number;
+  worshipManaBonus: number;
   sunEffects: number;
-  altarLevel: number;
 }
 
 export class ResourceSystem {
   constructor(private readonly resources: Resources) {}
 
   update(dt: number, info: ResourceTickInfo): void {
-    const worshipBonus =
-      info.worshipers *
-      levelValue(BUILDING_DEFS.altar.manaPerWorshipper, info.altarLevel, 0.06);
-    const regen = BASE_MANA_REGEN + info.sunEffects * SUN_MANA_REGEN + worshipBonus;
+    const regen = BASE_MANA_REGEN + info.sunEffects * SUN_MANA_REGEN + info.worshipManaBonus;
     this.resources.mana = clamp(this.resources.mana + regen * dt, 0, this.resources.manaMax);
   }
 

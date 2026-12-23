@@ -23,6 +23,7 @@ export enum FollowerState {
   Flee = 'flee',
   Cheer = 'cheer',
   Rest = 'rest',
+  Cozy = 'cozy',
 }
 
 export type WishType = 'rain' | 'sunlight' | 'bless';
@@ -39,6 +40,7 @@ export interface Follower {
   targetAngle: number | null;
   pathDir: 1 | -1 | 0;
   jobId: number | null;
+  worshipId: number | null;
   energy: number;
   wish: WishType | null;
   wishCooldown: number;
@@ -113,6 +115,7 @@ export const STATE_LABELS: Record<FollowerState, string> = {
   [FollowerState.Flee]: '逃跑',
   [FollowerState.Cheer]: '歡呼',
   [FollowerState.Rest]: '休息',
+  [FollowerState.Cozy]: '圍爐',
 };
 
 export const WISH_LABELS: Record<WishType, string> = {
@@ -158,6 +161,7 @@ export function createFollower(id: number, angle: number, options: FollowerSpawn
     targetAngle: null,
     pathDir: 0,
     jobId: options.jobId ?? null,
+    worshipId: null,
     energy: options.energy ?? 100,
     wish: options.wish ?? null,
     wishCooldown: options.wishCooldown ?? 0,

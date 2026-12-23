@@ -37,6 +37,20 @@ export class World {
     return TERRAIN_INFO[this.getTile(index).terrain].walkable;
   }
 
+  waterSideAt(tileIndex: number): -1 | 0 | 1 {
+    if (this.getTile(tileIndex - 1).terrain === TerrainType.Water) {
+      return -1;
+    }
+    if (this.getTile(tileIndex + 1).terrain === TerrainType.Water) {
+      return 1;
+    }
+    return 0;
+  }
+
+  hasWaterAdjacent(tileIndex: number): boolean {
+    return this.waterSideAt(tileIndex) !== 0;
+  }
+
   isPlantable(tile: Tile): boolean {
     return (
       tile.terrain !== TerrainType.Water &&

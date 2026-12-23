@@ -22,20 +22,36 @@ function worldWithAltar(level = 1): { buildings: Building[]; followers: ReturnTy
 }
 
 describe('buildings: unlocks and upgrades', () => {
-  it('unlocks farm and house from the start, orchard at altar Lv.2, watchtower at 5 followers', () => {
+  it('unlocks campfire and fountain at start, orchard and totem at altar Lv.2, dock at altar Lv.3, watchtower at pop 5 + altar Lv.2', () => {
     const state = worldWithAltar(1);
     expect(getUnlockStatus('farm', state).unlocked).toBe(true);
     expect(getUnlockStatus('house', state).unlocked).toBe(true);
+    expect(getUnlockStatus('campfire', state).unlocked).toBe(true);
+    expect(getUnlockStatus('fountain', state).unlocked).toBe(true);
     expect(getUnlockStatus('orchard', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.2' });
-    expect(getUnlockStatus('watchtower', state)).toEqual({ unlocked: false, reason: '需要人口 5' });
+    expect(getUnlockStatus('totem', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.2' });
+    expect(getUnlockStatus('dock', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.3' });
+    expect(getUnlockStatus('watchtower', state)).toEqual({
+      unlocked: false,
+      reason: '需要神壇 Lv.2',
+    });
 
     state.buildings[0].level = 2;
     expect(getUnlockStatus('orchard', state).unlocked).toBe(true);
+    expect(getUnlockStatus('totem', state).unlocked).toBe(true);
+    expect(getUnlockStatus('dock', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.3' });
+    expect(getUnlockStatus('watchtower', state)).toEqual({
+      unlocked: false,
+      reason: '需要人口 5',
+    });
 
     while (state.followers.length < 5) {
       state.followers.push(createFollower(10 + state.followers.length, 0.4));
     }
     expect(getUnlockStatus('watchtower', state).unlocked).toBe(true);
+
+    state.buildings[0].level = 3;
+    expect(getUnlockStatus('dock', state).unlocked).toBe(true);
 
     const unlocked = getUnlockedBuildableTypes(state);
     for (const type of BUILDABLE_TYPES) {
@@ -43,17 +59,70 @@ describe('buildings: unlocks and upgrades', () => {
     }
   });
 
-  it('computes upgrade costs and stops at max level', () => {
+  it('computes upgrade costs through level 5 and stops at max level', () => {
     const farm = BUILDING_DEFS.farm;
+    expect(farm.maxLevel).toBe(5);
     expect(getUpgradeCost(farm, 1)).toBe(26);
     expect(getUpgradeCost(farm, 2)).toBe(50);
-    expect(getUpgradeCost(farm, 3)).toBeNull();
+    expect(getUpgradeCost(farm, 3)).toBe(85);
+    expect(getUpgradeCost(farm, 4)).toBe(130);
+    expect(getUpgradeCost(farm, 5)).toBeNull();
     expect(levelValue(farm.harvestFaith, 3, 0)).toBe(6);
-    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(6);
+    expect(levelValue(farm.harvestFaith, 5, 0)).toBe(10);
+    expect(levelValue(farm.harvestFaith, 99, 0)).toBe(10);
     expect(levelValue(BUILDING_DEFS.orchard.harvestFaith, 1, 0)).toBe(5);
+    expect(levelValue(BUILDING_DEFS.orchard.harvestFaith, 5, 0)).toBe(16);
     expect(levelValue(BUILDING_DEFS.altar.faithPerWorshipper, 1, 0)).toBe(0.02);
+    expect(levelValue(BUILDING_DEFS.altar.faithPerWorshipper, 5, 0)).toBe(0.1);
     expect(levelValue(BUILDING_DEFS.altar.manaPerWorshipper, 1, 0)).toBe(0.06);
+    expect(levelValue(BUILDING_DEFS.altar.manaPerWorshipper, 5, 0)).toBe(0.28);
+    expect(levelValue(BUILDING_DEFS.altar.worshipSlots, 5, 0)).toBe(6);
+    expect(getUpgradeCost(BUILDING_DEFS.altar, 4)).toBe(170);
+    expect(getUpgradeCost(BUILDING_DEFS.altar, 5)).toBeNull();
     expect(levelValue(undefined, 1, 7)).toBe(7);
+  });
+
+  it('defines the four new buildings with five levels and special rules', () => {
+    expect(BUILDABLE_TYPES).toEqual([
+      'farm',
+      'house',
+      'campfire',
+      'fountain',
+      'orchard',
+      'totem',
+      'dock',
+      'watchtower',
+    ]);
+    expect(BUILDING_DEFS.campfire.cost).toBe(12);
+    expect(BUILDING_DEFS.fountain.cost).toBe(24);
+    expect(BUILDING_DEFS.totem.cost).toBe(20);
+    expect(BUILDING_DEFS.dock.cost).toBe(32);
+    expect(BUILDING_DEFS.dock.requiresWaterAdjacent).toBe(true);
+    expect(BUILDING_DEFS.totem.worshipSlots).toEqual([1, 2, 3, 4, 5]);
+    expect(BUILDING_DEFS.campfire.cozySlots).toEqual([2, 3, 4, 5, 6]);
+    expect(BUILDING_DEFS.fountain.rainRadiusMultiplier).toBe(1.5);
+    expect(BUILDING_DEFS.fountain.rainBoostMultiplier).toBe(2);
+    for (const type of BUILDABLE_TYPES) {
+      const def = BUILDING_DEFS[type];
+      expect(def.maxLevel).toBe(5);
+      expect(def.upgradeCosts).toHaveLength(4);
+    }
+    for (const values of [
+      BUILDING_DEFS.campfire.auraRadius,
+      BUILDING_DEFS.campfire.wishBoost,
+      BUILDING_DEFS.campfire.restRecovery,
+      BUILDING_DEFS.fountain.auraRadius,
+      BUILDING_DEFS.fountain.refreshPerSec,
+      BUILDING_DEFS.fountain.restRecovery,
+      BUILDING_DEFS.fountain.restBoost,
+      BUILDING_DEFS.totem.faithPerWorshipper,
+      BUILDING_DEFS.totem.manaPerWorshipper,
+      BUILDING_DEFS.dock.workerSlots,
+      BUILDING_DEFS.dock.harvestFaith,
+      BUILDING_DEFS.dock.growthRate,
+    ]) {
+      expect(values).toHaveLength(5);
+    }
   });
 
   it('raises the population cap with houses', () => {
@@ -63,6 +132,7 @@ describe('buildings: unlocks and upgrades', () => {
     expect(getPopulationCap(state.buildings)).toBe(6);
     state.buildings.push(createBuilding(6, 'house', 3, 2));
     expect(getPopulationCap(state.buildings)).toBe(9);
+    expect(getPopulationCap([...state.buildings, createBuilding(7, 'house', 4, 5)])).toBe(15);
     expect(getAltar(state.buildings)?.level).toBe(1);
   });
 });

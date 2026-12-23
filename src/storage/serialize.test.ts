@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultFollowerLook } from '../entities/appearance';
+import { createBuilding } from '../entities/buildings';
 import { FollowerState } from '../entities/followers';
 import { createInitialState } from '../systems/GameState';
 import {
@@ -113,6 +114,7 @@ describe('save serialization', () => {
       'face',
       'accessory',
       'sunRewardCooldown',
+      'worshipId',
     ]) {
       delete legacy.followers[0][key];
     }
@@ -122,6 +124,48 @@ describe('save serialization', () => {
     expect(legacyFollower.hair).toBe(defaults.hair);
     expect(legacyFollower.body).toBe(defaults.body);
     expect(legacyFollower.sunRewardCooldown).toBe(0);
+    expect(legacyFollower.worshipId).toBeNull();
+  });
+
+  it('round-trips new building types, cozy state and worship ids', () => {
+    const state = createInitialState(20261221);
+    const totem = createBuilding(10, 'totem', 3);
+    const fountain = createBuilding(11, 'fountain', 4);
+    const dock = createBuilding(12, 'dock', 5);
+    const campfire = createBuilding(13, 'campfire', 6);
+    for (const building of [totem, fountain, dock, campfire]) {
+      state.buildings.push(building);
+      state.tiles[building.tileIndex].buildingId = building.id;
+    }
+    state.followers[0].state = FollowerState.Worship;
+    state.followers[0].worshipId = totem.id;
+    state.followers[1].state = FollowerState.Cozy;
+    state.followers[2].state = FollowerState.Work;
+    state.followers[2].jobId = dock.id;
+    const save = createSaveData(state, { angle: 0, zoomFactor: 1 });
+    const parsed = parseSaveData(JSON.parse(JSON.stringify(save)));
+    expect(parsed.buildings.map((building) => building.type)).toEqual(
+      expect.arrayContaining(['totem', 'fountain', 'dock', 'campfire']),
+    );
+    expect(parsed.followers[0].state).toBe(FollowerState.Worship);
+    expect(parsed.followers[0].worshipId).toBe(totem.id);
+    expect(parsed.followers[1].state).toBe(FollowerState.Idle);
+    expect(parsed.followers[2].jobId).toBe(dock.id);
+
+    const tampered = JSON.parse(JSON.stringify(save)) as {
+      followers: Array<Record<string, unknown>>;
+    };
+    tampered.followers[0].worshipId = 9999;
+    expect(parseSaveData(tampered).followers[0].worshipId).toBeNull();
+    tampered.followers[0].worshipId = totem.id;
+    tampered.followers[0].state = FollowerState.Idle;
+    expect(parseSaveData(tampered).followers[0].worshipId).toBeNull();
+
+    const unknown = JSON.parse(JSON.stringify(save)) as {
+      buildings: Array<Record<string, unknown>>;
+    };
+    unknown.buildings[1].type = 'castle';
+    expect(() => parseSaveData(unknown)).toThrow(/未知的建築類型/);
   });
 
   it('clears a held follower when loading a save', () => {

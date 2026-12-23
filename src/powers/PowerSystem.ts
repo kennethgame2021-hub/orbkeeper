@@ -227,7 +227,7 @@ export class PowerSystem {
 
   private blessBuildings(effect: ActiveEffect): void {
     for (const building of this.ctx.state.buildings) {
-      if (building.type !== 'farm' && building.type !== 'orchard') {
+      if (building.type !== 'farm' && building.type !== 'orchard' && building.type !== 'dock') {
         continue;
       }
       if (

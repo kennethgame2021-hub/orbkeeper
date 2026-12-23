@@ -24,6 +24,15 @@ export interface UpgradePreview {
   cost: number | null;
   maxed: boolean;
   affordable: boolean;
+  blocked: boolean;
+  reason: string;
+}
+
+export interface FountainEffect {
+  refreshPerSec: number;
+  restBoost: number;
+  radius: number;
+  raining: boolean;
 }
 
 export class BuildingSystem {
@@ -57,18 +66,36 @@ export class BuildingSystem {
   getUpgradePreview(buildingId: number): UpgradePreview {
     const building = this.getById(buildingId);
     if (!building) {
-      return { cost: null, maxed: true, affordable: false };
+      return { cost: null, maxed: true, affordable: false, blocked: false, reason: '' };
     }
     const def = BUILDING_DEFS[building.type];
     const cost = getUpgradeCost(def, building.level);
     if (cost === null) {
-      return { cost: null, maxed: true, affordable: false };
+      return { cost: null, maxed: true, affordable: false, blocked: false, reason: '' };
+    }
+    const block = this.getAltarLevelBlock(building);
+    if (block.blocked) {
+      return { cost, maxed: false, affordable: false, blocked: true, reason: block.reason };
     }
     return {
       cost,
       maxed: false,
       affordable: this.ctx.state.resources.faith + 1e-6 >= cost,
+      blocked: false,
+      reason: '',
     };
+  }
+
+  private getAltarLevelBlock(building: Building): { blocked: boolean; reason: string } {
+    if (building.type === 'altar') {
+      return { blocked: false, reason: '' };
+    }
+    const altar = getAltar(this.ctx.state.buildings);
+    const altarLevel = altar?.level ?? 0;
+    if (altarLevel < building.level + 1) {
+      return { blocked: true, reason: `需要神壇 Lv.${building.level + 1}` };
+    }
+    return { blocked: false, reason: '' };
   }
 
   canPlace(type: BuildingType, tileIndex: number): { ok: boolean; reason: string } {
@@ -89,6 +116,9 @@ export class BuildingSystem {
     }
     if (tile.fire > 0) {
       return { ok: false, reason: '火勢未熄，先降下甘霖吧' };
+    }
+    if (def.requiresWaterAdjacent && !this.ctx.world.hasWaterAdjacent(tileIndex)) {
+      return { ok: false, reason: '需要緊鄰水域（可先在旁邊造湖）' };
     }
     if (this.ctx.state.resources.faith + 1e-6 < def.cost) {
       return { ok: false, reason: `信仰不足（需要 ${def.cost}）` };
@@ -156,6 +186,10 @@ export class BuildingSystem {
     if (cost === null) {
       return { ok: false, reason: '已達最高等級' };
     }
+    const block = this.getAltarLevelBlock(building);
+    if (block.blocked) {
+      return { ok: false, reason: block.reason };
+    }
     if (!this.ctx.resources.spendFaith(cost)) {
       return { ok: false, reason: `信仰不足（需要 ${cost}）` };
     }
@@ -204,20 +238,32 @@ export class BuildingSystem {
     for (const building of this.ctx.state.buildings) {
       building.anim = Math.min(1, building.anim + dt * 2.2);
       building.blessTimer = Math.max(0, building.blessTimer - dt);
-      if (building.type !== 'farm' && building.type !== 'orchard') {
+      const isDock = building.type === 'dock';
+      if (building.type !== 'farm' && building.type !== 'orchard' && !isDock) {
         continue;
       }
       const def = BUILDING_DEFS[building.type];
-      building.power = Math.max(0, building.power - (def.powerDecay ?? 0.009) * dt);
+      if (isDock) {
+        building.power = 0;
+        if (!this.ctx.world.hasWaterAdjacent(building.tileIndex)) {
+          building.harvestTimer = 0;
+          continue;
+        }
+      } else {
+        building.power = Math.max(0, building.power - (def.powerDecay ?? 0.009) * dt);
+      }
       const activeWorkers = this.getActiveWorkers(building.id).length;
+      const powerFactor = isDock ? 1 : building.power > 0.05 ? 1 : 0.15;
 
       if (building.crop < 1 && activeWorkers > 0) {
-        const crew = 1 + (activeWorkers - 1) * 0.4;
+        const crew = isDock
+          ? 1 + (activeWorkers - 1) * 0.3
+          : 1 + (activeWorkers - 1) * 0.4;
         const growth =
           levelValue(def.growthRate, building.level, 0.022) *
           crew *
           (building.blessTimer > 0 ? 1.5 : 1) *
-          (building.power > 0.05 ? 1 : 0.15);
+          powerFactor;
         building.crop = Math.min(1, building.crop + growth * dt);
       }
 
@@ -237,6 +283,110 @@ export class BuildingSystem {
         building.harvestTimer = 0;
       }
     }
+  }
+
+  isRainingAt(angle: number): boolean {
+    for (const effect of this.ctx.state.effects) {
+      if (effect.type !== 'rain') {
+        continue;
+      }
+      if (angleDistanceTiles(angle, effect.centerAngle) <= effect.radiusTiles + 0.45) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getFountainEffectAt(angle: number): FountainEffect | null {
+    let best: FountainEffect | null = null;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'fountain') {
+        continue;
+      }
+      const def = BUILDING_DEFS.fountain;
+      const center = tileCenterAngle(building.tileIndex);
+      const raining = this.isRainingAt(center);
+      const radiusScale = raining ? (def.rainRadiusMultiplier ?? 1) : 1;
+      const radius = levelValue(def.auraRadius, building.level, 2.5) * radiusScale;
+      if (angleDistanceTiles(angle, center) > radius) {
+        continue;
+      }
+      const boostScale = raining ? (def.rainBoostMultiplier ?? 1) : 1;
+      const effect: FountainEffect = {
+        refreshPerSec: levelValue(def.refreshPerSec, building.level, 0.7) * boostScale,
+        restBoost:
+          1 + (levelValue(def.restBoost, building.level, 1.25) - 1) * boostScale,
+        radius,
+        raining,
+      };
+      if (!best || effect.refreshPerSec > best.refreshPerSec) {
+        best = effect;
+      }
+    }
+    return best;
+  }
+
+  getRestRateAt(angle: number): number {
+    let rate = 11;
+    for (const building of this.ctx.state.buildings) {
+      let recovery: number | null = null;
+      if (building.type === 'house') {
+        recovery = 11;
+      } else if (building.type === 'fountain') {
+        recovery = levelValue(BUILDING_DEFS.fountain.restRecovery, building.level, 14);
+      } else if (building.type === 'campfire') {
+        recovery = levelValue(BUILDING_DEFS.campfire.restRecovery, building.level, 12);
+      }
+      if (recovery === null) {
+        continue;
+      }
+      if (angleDistanceTiles(angle, tileCenterAngle(building.tileIndex)) <= 1.35) {
+        rate = Math.max(rate, recovery);
+      }
+    }
+    const fountain = this.getFountainEffectAt(angle);
+    if (fountain) {
+      rate *= fountain.restBoost;
+    }
+    return rate;
+  }
+
+  getCampfireEffectAt(angle: number): { wishBoost: number; radius: number } | null {
+    let best: { wishBoost: number; radius: number } | null = null;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'campfire') {
+        continue;
+      }
+      const def = BUILDING_DEFS.campfire;
+      const radius = levelValue(def.auraRadius, building.level, 2.5);
+      if (angleDistanceTiles(angle, tileCenterAngle(building.tileIndex)) > radius) {
+        continue;
+      }
+      const wishBoost = levelValue(def.wishBoost, building.level, 0.5);
+      if (!best || wishBoost > best.wishBoost) {
+        best = { wishBoost, radius };
+      }
+    }
+    return best;
+  }
+
+  countCampfireVisitors(buildingId: number): number {
+    const building = this.getById(buildingId);
+    if (!building || building.type !== 'campfire') {
+      return 0;
+    }
+    const center = tileCenterAngle(building.tileIndex);
+    let count = 0;
+    for (const follower of this.ctx.state.followers) {
+      if (follower.state !== FollowerState.Cozy) {
+        continue;
+      }
+      const spot = follower.targetAngle ?? follower.angle;
+      if (angleDistanceTiles(spot, center) <= 1.6) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   isCalmedAt(angle: number): boolean {
@@ -282,15 +432,18 @@ export class BuildingSystem {
     building.harvestTimer = 0;
 
     const altitude = tile.height + def.hitHeight + 14;
+    const isDock = building.type === 'dock';
     this.ctx.addFloatingText(`+${yieldAmount} 信仰`, center, altitude, '#f0a62e', 19);
     const point = this.ctx.view.surfacePoint(center, tile.height + def.hitHeight * 0.6);
     this.ctx.particles.burst(point.x, point.y, {
       count: 12,
-      colors: ['#ffd76a', '#ffe9a6', '#ffb84d', '#fff4cf'],
+      colors: isDock
+        ? ['#bfe8ff', '#7fd0f5', '#ffe08a', '#fff4cf']
+        : ['#ffd76a', '#ffe9a6', '#ffb84d', '#fff4cf'],
       speed: [45, 130],
       size: [3, 6],
       life: [0.45, 0.85],
-      gravity: -35,
+      gravity: isDock ? 40 : -35,
       kind: 'star',
     });
     this.ctx.emit({ type: 'sound', name: 'harvest' });

@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { BUILDING_DEFS, getPopulationCap, getUnlockStatus } from '../entities/buildings';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  BUILDING_DEFS,
+  getAltar,
+  getPopulationCap,
+  getUnlockStatus,
+  levelValue,
+} from '../entities/buildings';
 import {
   FollowerState,
   SKIN_TONES,
@@ -251,6 +257,11 @@ describe('simulation: lightning, fire and rock', () => {
     sim.debugSpawnFollower();
     sim.debugSpawnFollower();
     sim.resources.addFaith(200);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
     expect(getUnlockStatus('watchtower', sim.state).unlocked).toBe(true);
     const placed = sim.buildings.place('watchtower', 2);
     expect(placed.ok).toBe(true);
@@ -530,5 +541,245 @@ describe('simulation: followers and buildings economy', () => {
     sim.state.resources.faith = 5;
     expect(sim.buildings.place('farm', 3).ok).toBe(false);
     expect(sim.buildings.canPlace('farm', 3).reason).toContain('信仰不足');
+  });
+});
+
+describe('simulation: totem, fountain, dock, campfire and level 5 progression', () => {
+  it('totems add worship slots and produce faith and mana alongside the altar', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(120);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    const placed = sim.buildings.place('totem', 1);
+    expect(placed.ok).toBe(true);
+    const totem = placed.building;
+    if (!totem) {
+      throw new Error('missing totem');
+    }
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing followers');
+    }
+    parkFollowers(sim);
+    first.angle = tileCenterAngle(1);
+    first.state = FollowerState.Worship;
+    first.worshipId = totem.id;
+    first.arrived = true;
+    first.stateTime = 0;
+    first.energy = 100;
+    first.sunJoy = 0;
+    second.angle = tileCenterAngle(5);
+    third.angle = tileCenterAngle(6);
+    sim.state.resources.mana = 10;
+    const faithBefore = sim.state.resources.totalFaithEarned;
+    expect(sim.followers.countWorshipers(totem.id)).toBe(1);
+    expect(sim.followers.countWorshipers(altar.id)).toBe(0);
+    advance(sim, 5);
+    expect(sim.state.resources.mana - 10).toBeCloseTo((BASE_MANA_REGEN + 0.02) * 5, 1);
+    expect(sim.state.resources.totalFaithEarned - faithBefore).toBeCloseTo(0.01 * 5, 2);
+  });
+
+  it('assigns followers dropped on a totem to worship there', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(120);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    const totem = sim.buildings.place('totem', 1).building;
+    if (!totem) {
+      throw new Error('missing totem');
+    }
+    const follower = sim.state.followers[0];
+    if (!follower) {
+      throw new Error('missing follower');
+    }
+    const drop = sim.followers.dropFollower(follower.id, tileCenterAngle(1));
+    expect(drop.assignment).toBe('worship');
+    expect(drop.buildingName).toBe('圖騰');
+    expect(follower.state).toBe(FollowerState.Worship);
+    expect(follower.worshipId).toBe(totem.id);
+    expect(follower.jobId).toBeNull();
+  });
+
+  it('fountains refresh energy, boost rest and double their effect in rain', () => {
+    const { sim } = createSim();
+    const placed = sim.buildings.place('fountain', 1);
+    expect(placed.ok).toBe(true);
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing followers');
+    }
+    parkFollowers(sim);
+    first.angle = tileCenterAngle(1);
+    first.energy = 20;
+    second.angle = tileCenterAngle(6);
+    second.energy = 20;
+    third.angle = tileCenterAngle(7);
+    third.energy = 100;
+    advance(sim, 5);
+    expect(first.energy).toBeCloseTo(20 + 0.7 * 5, 1);
+    expect(second.energy).toBeCloseTo(20, 1);
+    expect(sim.buildings.getFountainEffectAt(tileCenterAngle(1))?.refreshPerSec).toBeCloseTo(0.7, 5);
+
+    sim.resources.addMana(50);
+    expect(sim.powers.cast('rain', tileCenterAngle(1))).not.toBeNull();
+    const effect = sim.buildings.getFountainEffectAt(tileCenterAngle(1));
+    expect(effect?.raining).toBe(true);
+    expect(effect?.refreshPerSec).toBeCloseTo(1.4, 5);
+    expect(effect?.restBoost).toBeCloseTo(1.5, 5);
+    expect(effect?.radius).toBeCloseTo(2.5 * 1.5, 5);
+    expect(sim.buildings.getRestRateAt(tileCenterAngle(1))).toBeCloseTo(21, 5);
+
+    const drop = sim.followers.dropFollower(third.id, tileCenterAngle(1));
+    expect(drop.assignment).toBe('rest');
+    expect(third.state).toBe(FollowerState.Rest);
+  });
+
+  it('docks require adjacent water, pause when water is gone and harvest faith with workers', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(300);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.buildings.canPlace('dock', 4).reason).toContain('水域');
+    expect(sim.shapeTerrain('flood', 5).ok).toBe(true);
+    const placed = sim.buildings.place('dock', 4);
+    expect(placed.ok).toBe(true);
+    const dock = placed.building;
+    if (!dock) {
+      throw new Error('missing dock');
+    }
+    const follower = sim.state.followers[0];
+    if (!follower) {
+      throw new Error('missing follower');
+    }
+    const drop = sim.followers.dropFollower(follower.id, tileCenterAngle(4));
+    expect(drop.assignment).toBe('work');
+    expect(follower.jobId).toBe(dock.id);
+    expect(follower.state).toBe(FollowerState.Work);
+
+    advance(sim, 70);
+    expect(sim.state.stats.harvests).toBeGreaterThanOrEqual(1);
+
+    expect(sim.shapeTerrain('reclaim', 5).ok).toBe(true);
+    follower.state = FollowerState.Work;
+    follower.arrived = true;
+    follower.jobId = dock.id;
+    dock.crop = 0.2;
+    dock.harvestTimer = 0;
+    const harvestsBefore = sim.state.stats.harvests;
+    advance(sim, 5);
+    expect(dock.crop).toBeCloseTo(0.2, 5);
+    expect(sim.state.stats.harvests).toBe(harvestsBefore);
+
+    expect(sim.shapeTerrain('flood', 5).ok).toBe(true);
+    advance(sim, 3);
+    expect(dock.crop).toBeGreaterThan(0.2);
+  });
+
+  it('campfires speed up wish cooldowns, boost rest and host cozy gatherings', () => {
+    const { sim } = createSim();
+    const placed = sim.buildings.place('campfire', 1);
+    expect(placed.ok).toBe(true);
+    const campfire = placed.building;
+    if (!campfire) {
+      throw new Error('missing campfire');
+    }
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing followers');
+    }
+    parkFollowers(sim);
+    first.angle = tileCenterAngle(1);
+    first.wish = null;
+    first.wishCooldown = 100;
+    first.energy = 100;
+    second.angle = tileCenterAngle(6);
+    second.wish = null;
+    second.wishCooldown = 100;
+    second.energy = 100;
+    third.angle = tileCenterAngle(7);
+    third.wish = 'rain';
+    third.energy = 100;
+    advance(sim, 4);
+    expect(first.wishCooldown).toBeCloseTo(100 - 4 * 1.5, 1);
+    expect(second.wishCooldown).toBeCloseTo(100 - 4, 1);
+
+    first.state = FollowerState.Rest;
+    first.arrived = true;
+    first.stateTimer = 4.8;
+    first.energy = 10;
+    first.sunJoy = 0;
+    advance(sim, 1);
+    expect(first.energy).toBeCloseTo(22, 0);
+
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    second.state = FollowerState.Worship;
+    second.worshipId = altar.id;
+    second.arrived = true;
+    second.angle = tileCenterAngle(0) - 0.02;
+    third.state = FollowerState.Worship;
+    third.worshipId = altar.id;
+    third.arrived = true;
+    third.angle = tileCenterAngle(0) + 0.02;
+    first.state = FollowerState.Idle;
+    first.stateTimer = 0;
+    first.arrived = true;
+    first.angle = tileCenterAngle(1);
+    first.energy = 100;
+    first.sunJoy = 0;
+    const randomSpy = vi.spyOn(sim, 'random').mockReturnValue(0.1);
+    advance(sim, 0.3);
+    expect(first.state).toBe(FollowerState.Cozy);
+    randomSpy.mockRestore();
+    expect(sim.buildings.countCampfireVisitors(campfire.id)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('caps building upgrades at the altar level and lets the altar reach level 5', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(2000);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    const farm = sim.buildings.place('farm', 2).building;
+    if (!farm) {
+      throw new Error('missing farm');
+    }
+    const blocked = sim.buildings.upgrade(farm.id);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toBe('需要神壇 Lv.2');
+    expect(sim.buildings.getUpgradePreview(farm.id)).toMatchObject({
+      blocked: true,
+      reason: '需要神壇 Lv.2',
+    });
+
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(farm.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(farm.id).reason).toBe('需要神壇 Lv.3');
+
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(farm.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.state.resources.manaMax).toBe(160);
+    expect(sim.buildings.upgrade(farm.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.state.resources.manaMax).toBe(180);
+    expect(levelValue(BUILDING_DEFS.altar.worshipSlots, altar.level, 0)).toBe(6);
+    expect(sim.buildings.upgrade(farm.id).ok).toBe(true);
+    expect(farm.level).toBe(5);
+    expect(sim.buildings.upgrade(farm.id)).toEqual({ ok: false, reason: '已達最高等級' });
+    expect(sim.buildings.upgrade(altar.id)).toEqual({ ok: false, reason: '已達最高等級' });
   });
 });

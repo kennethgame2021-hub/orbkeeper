@@ -1,4 +1,11 @@
-import { BUILDING_DEFS, getAltar, levelValue } from './buildings';
+import {
+  BUILDING_DEFS,
+  getAltar,
+  isRestSite,
+  isWorkerBuilding,
+  isWorshipBuilding,
+  levelValue,
+} from './buildings';
 import type { Building } from './buildings';
 import {
   FOLLOWER_NAMES,
@@ -35,6 +42,10 @@ const REST_SPREAD_TILES = 1.3;
 const SEPARATION_TRIGGER_TILES = 0.45;
 const SEPARATION_TARGET_TILES = 0.62;
 const SEPARATION_INTERVAL = 0.4;
+const COZY_CHANCE = 0.35;
+const COZY_SPREAD_TILES = 0.9;
+const COZY_INNER_SPREAD_TILES = 0.55;
+const FOUNTAIN_SPREAD_TILES = 0.75;
 
 export interface DropResult {
   assignment: 'work' | 'worship' | 'rest' | null;
@@ -83,6 +94,7 @@ export class FollowerSystem {
     follower.arrived = true;
     follower.targetAngle = null;
     follower.pathDir = 0;
+    follower.worshipId = null;
     return true;
   }
 
@@ -101,6 +113,7 @@ export class FollowerSystem {
     follower.heldLift = 0;
     follower.sunJoy = 0;
     follower.jobId = null;
+    follower.worshipId = null;
     const snapped = this.ctx.world.nearestWalkable(angle, 4) ?? wrapPositive(angle);
     follower.angle = this.pickOpenAngle(
       snapped,
@@ -121,7 +134,7 @@ export class FollowerSystem {
     if (building) {
       const def = BUILDING_DEFS[building.type];
       result.buildingName = def.name;
-      if (building.type === 'farm' || building.type === 'orchard') {
+      if (isWorkerBuilding(building.type)) {
         const slots = levelValue(def.workerSlots, building.level, 1);
         const assigned = this.ctx.state.followers.filter(
           (other) => other.id !== follower.id && other.jobId === building.id,
@@ -131,16 +144,19 @@ export class FollowerSystem {
           this.startWork(follower, building);
           result.assignment = 'work';
         }
-      } else if (building.type === 'altar') {
+      } else if (isWorshipBuilding(building.type)) {
         const slots = levelValue(def.worshipSlots, building.level, 2);
         const heading = this.ctx.state.followers.filter(
-          (other) => other.id !== follower.id && other.state === FollowerState.Worship,
+          (other) =>
+            other.id !== follower.id &&
+            other.state === FollowerState.Worship &&
+            other.worshipId === building.id,
         ).length;
         if (heading < slots) {
           this.startWorship(follower, building);
           result.assignment = 'worship';
         }
-      } else if (building.type === 'house') {
+      } else if (isRestSite(building.type)) {
         this.startRest(follower);
         result.assignment = 'rest';
       }
@@ -236,21 +252,26 @@ export class FollowerSystem {
     return true;
   }
 
-  countWorshipers(altarId: number | null): number {
-    if (altarId === null) {
+  countWorshipers(siteId: number | null): number {
+    if (siteId === null) {
       return 0;
     }
-    const altar = this.ctx.buildings.getById(altarId);
-    if (!altar) {
+    const site = this.ctx.buildings.getById(siteId);
+    if (!site || !isWorshipBuilding(site.type)) {
       return 0;
     }
-    const altarAngle = tileCenterAngle(altar.tileIndex);
+    const siteAngle = tileCenterAngle(site.tileIndex);
     let count = 0;
     for (const follower of this.ctx.state.followers) {
-      if (
-        follower.state === FollowerState.Worship &&
-        follower.arrived &&
-        Math.abs(shortestAngleDelta(follower.angle, altarAngle)) <= 0.085
+      if (follower.state !== FollowerState.Worship || !follower.arrived) {
+        continue;
+      }
+      if (follower.worshipId === siteId) {
+        count += 1;
+      } else if (
+        follower.worshipId === null &&
+        site.type === 'altar' &&
+        Math.abs(shortestAngleDelta(follower.angle, siteAngle)) <= 0.085
       ) {
         count += 1;
       }
@@ -358,9 +379,18 @@ export class FollowerSystem {
     follower.sunJoy = Math.max(0, follower.sunJoy - dt);
     follower.stateTime += dt;
 
+    if (follower.state !== FollowerState.Work && follower.state !== FollowerState.Flee) {
+      const fountain = this.ctx.buildings.getFountainEffectAt(follower.angle);
+      if (fountain) {
+        follower.energy = Math.min(100, follower.energy + fountain.refreshPerSec * dt);
+      }
+    }
+
     if (follower.wish === null) {
       if (follower.wishCooldown > 0) {
-        follower.wishCooldown = Math.max(0, follower.wishCooldown - dt);
+        const campfire = this.ctx.buildings.getCampfireEffectAt(follower.angle);
+        const wishRate = 1 + (campfire?.wishBoost ?? 0);
+        follower.wishCooldown = Math.max(0, follower.wishCooldown - dt * wishRate);
       }
       if (follower.wishCooldown <= 0 && follower.state !== FollowerState.Flee) {
         follower.wish =
@@ -412,17 +442,23 @@ export class FollowerSystem {
         break;
       }
       case FollowerState.Worship: {
-        const altar = getAltar(this.ctx.state.buildings);
-        if (!altar) {
+        const site =
+          follower.worshipId !== null ? this.ctx.buildings.getById(follower.worshipId) : null;
+        const fallback = site ?? getAltar(this.ctx.state.buildings);
+        if (!fallback) {
+          follower.worshipId = null;
           this.enterIdle(follower, 0.4);
           break;
         }
+        if (site === null) {
+          follower.worshipId = fallback.id;
+        }
         if (!follower.arrived) {
-          const target = follower.targetAngle ?? this.worshipSlotAngle(follower, altar);
+          const target = follower.targetAngle ?? this.worshipSlotAngle(follower, fallback);
           if (this.moveToward(follower, target, follower.speed, dt)) {
             follower.arrived = true;
             follower.facing =
-              shortestAngleDelta(follower.angle, tileCenterAngle(altar.tileIndex)) >= 0 ? 1 : -1;
+              shortestAngleDelta(follower.angle, tileCenterAngle(fallback.tileIndex)) >= 0 ? 1 : -1;
             follower.stateTime = 0;
           }
         } else {
@@ -464,10 +500,30 @@ export class FollowerSystem {
             follower.stateTime = 0;
           }
         } else if (follower.arrived) {
-          follower.energy = Math.min(100, follower.energy + dt * 11);
+          const rate = this.ctx.buildings.getRestRateAt(follower.angle);
+          follower.energy = Math.min(100, follower.energy + dt * rate);
         }
         if (follower.stateTimer <= 0 || follower.energy >= 99.5) {
           this.enterIdle(follower, 0.3);
+        }
+        break;
+      }
+      case FollowerState.Cozy: {
+        follower.stateTimer -= dt;
+        if (!follower.arrived && follower.targetAngle !== null) {
+          if (this.moveToward(follower, follower.targetAngle, follower.speed * 0.95, dt)) {
+            follower.arrived = true;
+            follower.stateTime = 0;
+            const center = this.nearestCampfireCenter(follower.angle);
+            if (center !== null) {
+              follower.facing = shortestAngleDelta(follower.angle, center) >= 0 ? 1 : -1;
+            }
+          }
+        } else if (follower.arrived) {
+          follower.energy = Math.min(100, follower.energy + dt * 1.0);
+        }
+        if (follower.stateTimer <= 0) {
+          this.enterIdle(follower, 0.4 + this.ctx.random() * 0.6);
         }
         break;
       }
@@ -488,7 +544,7 @@ export class FollowerSystem {
 
     let building =
       follower.jobId !== null ? this.ctx.buildings.getById(follower.jobId) : null;
-    if (building && building.type !== 'farm' && building.type !== 'orchard') {
+    if (building && !isWorkerBuilding(building.type)) {
       follower.jobId = null;
       building = null;
     }
@@ -504,25 +560,126 @@ export class FollowerSystem {
       return;
     }
 
-    const altar = getAltar(this.ctx.state.buildings);
-    if (altar) {
-      const slots = levelValue(BUILDING_DEFS.altar.worshipSlots, altar.level, 2);
-      const headingToAltar = this.ctx.state.followers.filter(
-        (other) => other.state === FollowerState.Worship,
-      ).length;
-      if (headingToAltar < slots && this.ctx.random() < 0.55) {
-        this.startWorship(follower, altar);
-        return;
-      }
+    if (this.tryStartWorship(follower)) {
+      return;
+    }
+    if (this.tryStartCozy(follower)) {
+      return;
     }
 
     this.startWander(follower);
   }
 
+  private tryStartWorship(follower: Follower): boolean {
+    const sites = this.ctx.state.buildings
+      .filter((building) => isWorshipBuilding(building.type))
+      .sort(
+        (a, b) =>
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(a.tileIndex))) -
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(b.tileIndex))),
+      );
+    for (const site of sites) {
+      const def = BUILDING_DEFS[site.type];
+      const slots = levelValue(def.worshipSlots, site.level, 2);
+      const heading = this.ctx.state.followers.filter(
+        (other) =>
+          other.id !== follower.id &&
+          other.state === FollowerState.Worship &&
+          other.worshipId === site.id,
+      ).length;
+      if (heading >= slots) {
+        continue;
+      }
+      if (this.ctx.random() < 0.55) {
+        this.startWorship(follower, site);
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  private tryStartCozy(follower: Follower): boolean {
+    const campfires = this.ctx.state.buildings
+      .filter((building) => building.type === 'campfire')
+      .sort(
+        (a, b) =>
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(a.tileIndex))) -
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(b.tileIndex))),
+      );
+    if (campfires.length === 0) {
+      return false;
+    }
+    if (this.ctx.random() >= COZY_CHANCE) {
+      return false;
+    }
+    for (const campfire of campfires) {
+      const def = BUILDING_DEFS.campfire;
+      const slots = levelValue(def.cozySlots, campfire.level, 2);
+      const center = tileCenterAngle(campfire.tileIndex);
+      const campers = this.ctx.state.followers.filter(
+        (other) =>
+          other.id !== follower.id &&
+          other.state === FollowerState.Cozy &&
+          angleDistanceTiles(other.targetAngle ?? other.angle, center) <= 1.6,
+      ).length;
+      if (campers >= slots) {
+        continue;
+      }
+      const spot = this.pickOpenAngle(
+        center,
+        [
+          ...this.slotOffsets(slots, COZY_SPREAD_TILES),
+          ...this.slotOffsets(Math.max(2, Math.min(4, slots)), COZY_INNER_SPREAD_TILES),
+        ],
+        follower.id,
+        0.5,
+      );
+      const direction = pickPathDirection(follower.angle, spot, (index) =>
+        this.isBlocked(index),
+      );
+      if (direction === 0 && Math.abs(shortestAngleDelta(follower.angle, spot)) > 0.02) {
+        continue;
+      }
+      follower.state = FollowerState.Cozy;
+      follower.stateTimer = 4.5 + this.ctx.random() * 3.0;
+      follower.stateTime = 0;
+      follower.targetAngle = spot;
+      follower.pathDir = direction;
+      follower.arrived =
+        direction === 0 || Math.abs(shortestAngleDelta(follower.angle, spot)) < 0.02;
+      follower.jobId = null;
+      follower.worshipId = null;
+      if (follower.arrived) {
+        follower.angle = spot;
+        follower.facing = shortestAngleDelta(follower.angle, center) >= 0 ? 1 : -1;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private nearestCampfireCenter(angle: number): number | null {
+    let best: number | null = null;
+    let bestDistance = Infinity;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'campfire') {
+        continue;
+      }
+      const center = tileCenterAngle(building.tileIndex);
+      const distance = Math.abs(shortestAngleDelta(angle, center));
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = center;
+      }
+    }
+    return best;
+  }
+
   private findAvailableJob(follower: Follower): Building | null {
     const followers = this.ctx.state.followers;
     const jobs = this.ctx.state.buildings
-      .filter((building) => building.type === 'farm' || building.type === 'orchard')
+      .filter((building) => isWorkerBuilding(building.type))
       .sort(
         (a, b) =>
           Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(a.tileIndex))) -
@@ -565,10 +722,11 @@ export class FollowerSystem {
     follower.arrived = false;
     follower.targetAngle = target;
     follower.pathDir = direction;
+    follower.worshipId = null;
   }
 
-  private startWorship(follower: Follower, altar: Building): void {
-    const target = this.worshipSlotAngle(follower, altar);
+  private startWorship(follower: Follower, site: Building): void {
+    const target = this.worshipSlotAngle(follower, site);
     const direction = pickPathDirection(follower.angle, target, (index) => this.isBlocked(index));
     if (direction === 0 && Math.abs(shortestAngleDelta(follower.angle, target)) > 0.02) {
       this.enterIdle(follower, 0.6);
@@ -580,6 +738,8 @@ export class FollowerSystem {
     follower.arrived = false;
     follower.targetAngle = target;
     follower.pathDir = direction;
+    follower.jobId = null;
+    follower.worshipId = site.id;
   }
 
   private startWander(follower: Follower): void {
@@ -610,34 +770,45 @@ export class FollowerSystem {
   }
 
   private startRest(follower: Follower): void {
-    const houses = this.ctx.state.buildings.filter((building) => building.type === 'house');
+    const restSites = this.ctx.state.buildings.filter((building) =>
+      isRestSite(building.type),
+    );
     const altar = getAltar(this.ctx.state.buildings);
+    let nearest: Building | null = null;
+    let nearestDistance = Infinity;
+    for (const building of restSites) {
+      const distance = Math.abs(
+        shortestAngleDelta(follower.angle, tileCenterAngle(building.tileIndex)),
+      );
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = building;
+      }
+    }
     let target: number | null = null;
-    if (houses.length > 0) {
-      const nearest = houses.reduce((best, building) => {
-        const bestDistance = Math.abs(
-          shortestAngleDelta(follower.angle, tileCenterAngle(best.tileIndex)),
-        );
-        const distance = Math.abs(
-          shortestAngleDelta(follower.angle, tileCenterAngle(building.tileIndex)),
-        );
-        return distance < bestDistance ? building : best;
-      });
+    let offsets = [
+      ...this.slotOffsets(6, REST_SPREAD_TILES),
+      ...this.slotOffsets(4, WORK_INNER_SPREAD_TILES),
+    ];
+    if (nearest) {
       target = tileCenterAngle(nearest.tileIndex);
+      if (nearest.type === 'fountain') {
+        offsets = [
+          ...this.slotOffsets(4, FOUNTAIN_SPREAD_TILES),
+          ...this.slotOffsets(4, WORK_INNER_SPREAD_TILES),
+        ];
+      } else if (nearest.type === 'campfire') {
+        offsets = [
+          ...this.slotOffsets(4, COZY_SPREAD_TILES),
+          ...this.slotOffsets(4, WORK_INNER_SPREAD_TILES),
+        ];
+      }
     } else if (altar) {
       target = tileCenterAngle(altar.tileIndex);
     }
     const goal =
       target !== null
-        ? this.pickOpenAngle(
-            target,
-            [
-              ...this.slotOffsets(6, REST_SPREAD_TILES),
-              ...this.slotOffsets(4, WORK_INNER_SPREAD_TILES),
-            ],
-            follower.id,
-            0.5,
-          )
+        ? this.pickOpenAngle(target, offsets, follower.id, 0.5)
         : follower.angle;
     const direction = pickPathDirection(follower.angle, goal, (index) => this.isBlocked(index));
     follower.state = FollowerState.Rest;
@@ -646,6 +817,8 @@ export class FollowerSystem {
     follower.targetAngle = direction === 0 ? follower.angle : goal;
     follower.pathDir = direction;
     follower.arrived = direction === 0 || Math.abs(shortestAngleDelta(follower.angle, goal)) < 0.02;
+    follower.jobId = null;
+    follower.worshipId = null;
   }
 
   private startFlee(follower: Follower, centerAngle: number): void {
@@ -677,6 +850,7 @@ export class FollowerSystem {
     follower.targetAngle = target ?? follower.angle;
     follower.pathDir = direction;
     follower.arrived = target === null;
+    follower.worshipId = null;
   }
 
   private setCheer(follower: Follower, target: number, timer: number): void {
@@ -689,6 +863,7 @@ export class FollowerSystem {
     follower.pathDir = direction;
     follower.arrived =
       direction === 0 || Math.abs(shortestAngleDelta(follower.angle, follower.targetAngle)) < 0.02;
+    follower.worshipId = null;
   }
 
   private fulfillWish(follower: Follower, type: WishType): boolean {
@@ -751,24 +926,28 @@ export class FollowerSystem {
     follower.arrived = true;
     follower.targetAngle = null;
     follower.pathDir = 0;
+    follower.worshipId = null;
   }
 
   private workSlotAngle(follower: Follower, building: Building): number {
     const center = tileCenterAngle(building.tileIndex);
     const def = BUILDING_DEFS[building.type];
     const slots = levelValue(def.workerSlots ?? [1], building.level, 1);
+    const spread = building.type === 'dock' ? 0.66 : WORK_SPREAD_TILES;
     const offsets = [
-      ...this.slotOffsets(slots, WORK_SPREAD_TILES),
+      ...this.slotOffsets(slots, spread),
       ...this.slotOffsets(slots, WORK_INNER_SPREAD_TILES),
     ];
     return this.pickOpenAngle(center, offsets, follower.id, 0.45);
   }
 
-  private worshipSlotAngle(follower: Follower, altar: Building): number {
-    const center = tileCenterAngle(altar.tileIndex);
-    const slots = levelValue(BUILDING_DEFS.altar.worshipSlots, altar.level, 2);
+  private worshipSlotAngle(follower: Follower, site: Building): number {
+    const center = tileCenterAngle(site.tileIndex);
+    const def = BUILDING_DEFS[site.type];
+    const slots = levelValue(def.worshipSlots, site.level, 2);
+    const spread = site.type === 'altar' ? WORSHIP_SPREAD_TILES : 0.66;
     const offsets = [
-      ...this.slotOffsets(slots, WORSHIP_SPREAD_TILES),
+      ...this.slotOffsets(slots, spread),
       ...this.slotOffsets(slots, 0.42),
     ];
     return this.pickOpenAngle(center, offsets, follower.id, 0.5);
@@ -797,6 +976,7 @@ export class FollowerSystem {
       case FollowerState.Work:
       case FollowerState.Worship:
       case FollowerState.Cheer:
+      case FollowerState.Cozy:
         return true;
       default:
         return false;
@@ -874,9 +1054,11 @@ export class FollowerSystem {
     follower: Follower,
   ): { angle: number; maxOffsetTiles: number } | null {
     if (follower.state === FollowerState.Worship) {
-      const altar = getAltar(this.ctx.state.buildings);
-      if (altar) {
-        return { angle: tileCenterAngle(altar.tileIndex), maxOffsetTiles: 0.95 };
+      const site =
+        (follower.worshipId !== null ? this.ctx.buildings.getById(follower.worshipId) : null) ??
+        getAltar(this.ctx.state.buildings);
+      if (site) {
+        return { angle: tileCenterAngle(site.tileIndex), maxOffsetTiles: 0.95 };
       }
       return null;
     }

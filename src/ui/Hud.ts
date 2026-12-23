@@ -56,6 +56,7 @@ export interface InfoView {
     label: string;
     canAfford: boolean;
     maxed: boolean;
+    blocked?: boolean;
   };
   rename?: {
     followerId: number;
@@ -108,6 +109,10 @@ const TRAY_COPY: Record<BuildingType, string> = {
   orchard: '果樹慢熟，收成更豐厚',
   house: '人口上限 +2 並吸引新信徒',
   watchtower: '安撫信徒，提升附近收成',
+  campfire: '信徒圍爐放鬆、願望冷卻加快',
+  fountain: '範圍補體力、休息加成、雨天加倍',
+  totem: '額外崇拜位，小量信仰與回魔',
+  dock: '需緊鄰水域，漁夫釣魚收成信仰',
 };
 
 function isPowerType(value: string | undefined): value is PowerType {
@@ -364,8 +369,12 @@ export class Hud {
     if (view.upgrade) {
       this.upgradeButton.hidden = false;
       this.upgradeButton.dataset.buildingId = String(view.upgrade.buildingId);
-      this.upgradeButton.disabled = view.upgrade.maxed;
-      this.upgradeButton.classList.toggle('is-unaffordable', !view.upgrade.maxed && !view.upgrade.canAfford);
+      const blocked = view.upgrade.blocked === true;
+      this.upgradeButton.disabled = view.upgrade.maxed || blocked;
+      this.upgradeButton.classList.toggle(
+        'is-unaffordable',
+        !view.upgrade.maxed && !blocked && !view.upgrade.canAfford,
+      );
       this.upgradeButton.innerHTML = `${ICONS.upgrade}<span>${view.upgrade.label}</span>`;
     } else {
       this.upgradeButton.hidden = true;
@@ -833,7 +842,7 @@ export class Hud {
         <button type="button" class="tool-btn tool-btn--build" data-tool="build-toggle" title="打開建造選單">
           <span class="tool-icon">${ICONS.build}</span>
           <span class="tool-label">建造</span>
-          <span class="tool-cost">4 種建築</span>
+          <span class="tool-cost">${BUILDABLE_TYPES.length} 種建築</span>
         </button>
       </nav>
 

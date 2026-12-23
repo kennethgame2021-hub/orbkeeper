@@ -353,6 +353,7 @@ export function drawFollowerBody(
     follower.sunJoy > 0.05 &&
     follower.arrived &&
     (state === FollowerState.Cheer || state === FollowerState.Idle);
+  const cozy = !held && state === FollowerState.Cozy && follower.arrived;
   const moving = !held && !follower.arrived && follower.targetAngle !== null;
   const walkPhase = follower.stateTime * (state === FollowerState.Flee ? 16 : 9);
   const hop =
@@ -363,10 +364,13 @@ export function drawFollowerBody(
     ? Math.sin(time * 9 + follower.seed * 8) * 1.4
     : basking
       ? Math.sin(time * 1.8 + follower.seed * 6) * 1.0
-      : moving
-        ? Math.abs(Math.sin(walkPhase)) * 2.0
-        : Math.sin(time * 2 + follower.seed * 8) * 0.7;
+      : cozy
+        ? Math.sin(time * 1.8 + follower.seed * 6) * 0.8
+        : moving
+          ? Math.abs(Math.sin(walkPhase)) * 2.0
+          : Math.sin(time * 2 + follower.seed * 8) * 0.7;
   const restOffset = !held && state === FollowerState.Rest && follower.arrived ? 5 : 0;
+  const breath = basking || cozy ? 1 + Math.sin(time * 1.5 + follower.seed * 5) * 0.012 : 1;
   const step = held
     ? Math.sin(time * 11 + follower.seed * 7) * 3
     : moving
@@ -376,6 +380,7 @@ export function drawFollowerBody(
   const blinking =
     !held &&
     !basking &&
+    !cozy &&
     (state === FollowerState.Idle || state === FollowerState.Wander || state === FollowerState.Rest) &&
     blinkPhase < 0.11;
 
@@ -399,6 +404,22 @@ export function drawFollowerBody(
     ctx.arc(0, -28, radius, 0, TAU);
     ctx.fill();
   }
+  if (cozy) {
+    const warmPulse = 0.9 + 0.1 * Math.sin(time * 4.6 + follower.seed * 5);
+    const glow = ctx.createRadialGradient(0, -26, 4, 0, -26, 42);
+    glow.addColorStop(0, `rgba(255, 168, 86, ${0.46 * warmPulse})`);
+    glow.addColorStop(0.55, `rgba(255, 140, 70, ${0.2 * warmPulse})`);
+    glow.addColorStop(1, 'rgba(255, 140, 70, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, -26, 42, 0, TAU);
+    ctx.fill();
+    // warm ground light
+    ctx.fillStyle = `rgba(255, 170, 90, ${0.22 * warmPulse})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 24, 7, 0, 0, TAU);
+    ctx.fill();
+  }
 
   ctx.save();
   ctx.translate(0, -bob - hop + restOffset);
@@ -406,10 +427,12 @@ export function drawFollowerBody(
     ctx.rotate(Math.sin(time * 7 + follower.seed * 6) * 0.05);
   } else if (basking) {
     ctx.rotate(-0.1 + Math.sin(time * 1.6 + follower.seed * 6) * 0.035);
+  } else if (cozy) {
+    ctx.rotate(Math.sin(time * 1.6 + follower.seed * 6) * 0.03);
   } else if (state === FollowerState.Flee) {
     ctx.rotate(-0.15);
   }
-  ctx.scale(metrics.scaleX, metrics.scaleY);
+  ctx.scale(metrics.scaleX * breath, metrics.scaleY * breath);
 
   if (held) {
     const kick = Math.sin(time * 11 + follower.seed * 7) * 2.4;
@@ -1183,6 +1206,12 @@ export function drawFollowerBody(
     rightHand = { x: 19, y: -18 + sway };
     arm(-8.5, -20, -13, -22 - sway * 0.3, leftHand.x, leftHand.y);
     arm(8.5, -20, 13, -22 + sway * 0.3, rightHand.x, rightHand.y);
+  } else if (cozy) {
+    const sway = Math.sin(time * 1.8 + follower.seed * 6) * 1.6;
+    leftHand = { x: -9.2 + sway * 0.5, y: -24.5 - sway * 0.4 };
+    rightHand = { x: 13.4 + sway * 0.5, y: -25.2 + sway * 0.4 };
+    arm(-8.5, -20, -11, -22.5, leftHand.x, leftHand.y);
+    arm(8.5, -20, 11.5, -23, rightHand.x, rightHand.y);
   } else if (state === FollowerState.Worship && follower.arrived) {
     const wave = Math.sin(follower.stateTime * 7) * 2.6;
     leftHand = { x: -13, y: -32 + wave };
@@ -1237,6 +1266,26 @@ export function drawFollowerBody(
   }
   hand(leftHand.x, leftHand.y);
   hand(rightHand.x, rightHand.y);
+
+  if (cozy) {
+    ctx.save();
+    ctx.translate(rightHand.x, rightHand.y);
+    ctx.rotate(-0.32 + Math.sin(time * 1.7 + follower.seed * 7) * 0.08);
+    ctx.strokeStyle = '#8a5a3a';
+    ctx.lineWidth = 1.7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 2.4);
+    ctx.lineTo(0.4, -11.5);
+    ctx.stroke();
+    fillRounded(ctx, -2.4, -17.2, 5.2, 6.2, 2.3, '#fff8ec');
+    ctx.strokeStyle = 'rgba(160, 100, 50, 0.5)';
+    ctx.lineWidth = 0.7;
+    roundedPath(ctx, -2.4, -17.2, 5.2, 6.2, 2.3);
+    ctx.stroke();
+    fillRounded(ctx, 1.2, -16.8, 1.5, 3.4, 0.7, 'rgba(170, 95, 40, 0.45)');
+    ctx.restore();
+  }
 
   if (outfitStyle === 0 || outfitStyle === 1) {
     ctx.save();
@@ -2560,11 +2609,136 @@ export function drawFollowerBody(
     drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.7, 1.1, browColor);
     drawOpenMouth(ctx, 0, mouthY, 2.4, 3.1);
   } else if (basking) {
-    drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.7, 2.9);
-    drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.7, 2.9);
-    drawBrow(ctx, -eyeOffset, eyeY - 6.6, 2.7, 0.4, browColor);
-    drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.7, -0.4, browColor);
-    drawOpenMouth(ctx, 0, mouthY + 0.2, 3.3, 2.9);
+    const baskPhase = (time * 0.28 + follower.seed * 4) % 4;
+    const baskVariant = Math.floor(baskPhase);
+    const baskLocal = baskPhase - baskVariant;
+    const baskBlink =
+      baskLocal < 0.08 || (time * 0.37 + follower.seed * 7) % 6 > 5.45;
+    if (baskBlink) {
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.6, 2.6, 2.1);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.6, 2.6, 2.1);
+      drawSmile(ctx, 0, mouthY + 0.2, 2.8);
+    } else if (baskVariant === 0) {
+      // 幸福微笑
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.3, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.3, browColor);
+      drawSmile(ctx, 0, mouthY + 0.3, 3.0);
+    } else if (baskVariant === 1) {
+      // 陶醉開口
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.9, 2.6, 0.45, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.9, 2.6, -0.45, browColor);
+      drawOpenMouth(ctx, 0, mouthY + 0.6, 3.0, 2.8);
+      drawMusicNote(
+        ctx,
+        7.6,
+        mouthY - 1.4 + Math.sin(time * 2 + follower.seed * 5) * 0.8,
+        2.2,
+        '#f0a62e',
+        0.1,
+      );
+    } else if (baskVariant === 2) {
+      // 貓咪滿足
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.25, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.25, browColor);
+      ctx.strokeStyle = mouthColor;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-1.8, mouthY - 0.4, 2.0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(1.8, mouthY - 0.4, 2.0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(230, 110, 95, 0.55)';
+      ctx.lineWidth = 1.1;
+      for (const side of [-1, 1] as const) {
+        for (let index = -1; index <= 1; index += 1) {
+          const bx = side * 9.4 + index * 1.7;
+          ctx.beginPath();
+          ctx.moveTo(bx - 0.6, cheekY + 1.2);
+          ctx.lineTo(bx + 0.5, cheekY - 0.6);
+          ctx.stroke();
+        }
+      }
+    } else {
+      // 舒服吐舌
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.35, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.35, browColor);
+      drawSmile(ctx, 0, mouthY + 0.2, 2.9);
+      ctx.fillStyle = '#f28b96';
+      ctx.strokeStyle = '#b8575f';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(0.6, mouthY + 1.6, 2.0, 2.4, 0.05, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // warm nose/cheek glints
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.beginPath();
+    ctx.ellipse(-10.4, cheekY - 1.0, 1.4, 0.55, -0.4, 0, TAU);
+    ctx.ellipse(10.4, cheekY - 1.0, 1.4, 0.55, 0.4, 0, TAU);
+    ctx.fill();
+  } else if (cozy) {
+    const cozyPhase = (time * 0.3 + follower.seed * 5) % 3;
+    const cozyVariant = Math.floor(cozyPhase);
+    const cozyLocal = cozyPhase - cozyVariant;
+    if (cozyLocal < 0.09) {
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.7, 2.8, 2.2);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.7, 2.8, 2.2);
+      drawSmile(ctx, 0, mouthY + 0.2, 2.8);
+    } else if (cozyVariant === 0) {
+      // 閉眼暖笑
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.3, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.3, browColor);
+      drawSmile(ctx, 0, mouthY + 0.3, 3.0);
+    } else if (cozyVariant === 1) {
+      // 火光照眼
+      drawGlossyEye(ctx, -eyeOffset, eyeY, 3.4, 4.3, eyeColor, sparkleEyes);
+      drawGlossyEye(ctx, eyeOffset, eyeY, 3.4, 4.3, eyeColor, sparkleEyes);
+      drawSparkle(ctx, -eyeOffset - 1.0, eyeY - 1.7, 1.6, 'rgba(255, 190, 90, 0.95)');
+      drawSparkle(ctx, eyeOffset - 1.0, eyeY - 1.7, 1.6, 'rgba(255, 190, 90, 0.95)');
+      drawBrow(ctx, -eyeOffset, eyeY - 6.9, 2.6, -0.4, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.9, 2.6, 0.4, browColor);
+      drawOpenMouth(ctx, 0, mouthY + 0.5, 2.9, 2.7);
+    } else {
+      // 陶醉貓咪嘴
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.8, 2.6, 0.25, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.25, browColor);
+      ctx.strokeStyle = mouthColor;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-1.8, mouthY - 0.4, 2.0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(1.8, mouthY - 0.4, 2.0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+      ctx.fillStyle = '#f28b96';
+      ctx.strokeStyle = '#b8575f';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(0, mouthY + 1.3, 1.7, 2.0, 0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255, 236, 190, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-10.2, cheekY - 1.0, 1.4, 0.55, -0.4, 0, TAU);
+    ctx.ellipse(10.2, cheekY - 1.0, 1.4, 0.55, 0.4, 0, TAU);
+    ctx.fill();
   } else if (blinking || (state === FollowerState.Worship && follower.arrived)) {
     drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.2, 2.2);
     drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.2, 2.2);
@@ -3235,11 +3409,15 @@ export function drawFollowerBody(
     }
   }
 
-  const blushAlpha = basking ? 0.66 : held ? 0.5 : 0.42;
-  ctx.fillStyle = `rgba(238, 124, 97, ${blushAlpha})`;
+  const blushAlpha = basking ? 0.68 : cozy ? 0.64 : held ? 0.5 : 0.42;
+  const blushRadiusX = basking ? 3.3 : cozy ? 3.1 : 2.8;
+  const blushRadiusY = basking ? 2.2 : cozy ? 2.0 : 1.8;
+  ctx.fillStyle = cozy
+    ? `rgba(244, 132, 82, ${blushAlpha})`
+    : `rgba(238, 124, 97, ${blushAlpha})`;
   ctx.beginPath();
-  ctx.ellipse(-8.8, cheekY, basking ? 3.2 : 2.8, basking ? 2.1 : 1.8, 0, 0, TAU);
-  ctx.ellipse(8.8, cheekY, basking ? 3.2 : 2.8, basking ? 2.1 : 1.8, 0, 0, TAU);
+  ctx.ellipse(-8.8, cheekY, blushRadiusX, blushRadiusY, 0, 0, TAU);
+  ctx.ellipse(8.8, cheekY, blushRadiusX, blushRadiusY, 0, 0, TAU);
   ctx.fill();
 
   if (accessory === 8) {
@@ -3590,6 +3768,7 @@ export function drawFollowerOverlays(
     follower.sunJoy > 0.05 &&
     follower.arrived &&
     (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
+  const cozy = !held && follower.state === FollowerState.Cozy && follower.arrived;
   const moving = !held && !follower.arrived && follower.targetAngle !== null;
   const hop =
     follower.state === FollowerState.Cheer && follower.arrived && !basking && !held
@@ -3599,9 +3778,11 @@ export function drawFollowerOverlays(
     ? Math.sin(time * 9 + follower.seed * 8) * 1.4
     : basking
       ? Math.sin(time * 1.8 + follower.seed * 6) * 1.0
-      : moving
-        ? Math.abs(Math.sin(follower.stateTime * 9)) * 2.0
-        : Math.sin(time * 2 + follower.seed * 8) * 0.7;
+      : cozy
+        ? Math.sin(time * 1.8 + follower.seed * 6) * 0.8
+        : moving
+          ? Math.abs(Math.sin(follower.stateTime * 9)) * 2.0
+          : Math.sin(time * 2 + follower.seed * 8) * 0.7;
 
   if (follower.wish) {
     const pulse = 1 + Math.sin(time * 3.2 + follower.id) * 0.055;
@@ -3647,6 +3828,20 @@ export function drawFollowerOverlays(
   } else if (basking) {
     const floatA = Math.sin(time * 1.7 + follower.seed * 9);
     const floatB = Math.sin(time * 1.4 + follower.seed * 5 + 1.7);
+    // drifting golden petals
+    for (let index = 0; index < 3; index += 1) {
+      const drift = (time * 0.32 + follower.seed * 3 + index * 0.31) % 1;
+      const px = Math.sin(time * 1.2 + index * 2.3 + follower.seed * 8) * 13 + (index - 1) * 9;
+      const py = -88 + drift * 32;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(time * 0.8 + index * 1.4);
+      ctx.fillStyle = `rgba(255, 226, 160, ${0.8 * (1 - drift)})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3.2, 1.5, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.save();
     ctx.globalAlpha = 0.92;
     drawMusicNote(
@@ -3665,9 +3860,62 @@ export function drawFollowerOverlays(
       '#ee7c61',
       0.18,
     );
+    drawMusicNote(
+      ctx,
+      4 + floatA * 1.6,
+      -74 - ((time * 5 + follower.seed * 17 + 3) % 8),
+      4.2,
+      '#2f9d94',
+      0.05,
+    );
     ctx.restore();
     drawSparkle(ctx, 11, -73 + floatA * 1.5, 3.4, 'rgba(255, 224, 138, 0.95)');
+    drawSparkle(ctx, -15, -66 + floatB * 1.8, 2.6, 'rgba(255, 244, 200, 0.95)');
     drawHeartShape(ctx, -12 + floatB * 1.5, -73, 4.6, 'rgba(255, 150, 150, 0.88)');
+    // contented sigh wave near the mouth
+    const sigh = (time * 0.5 + follower.seed * 2) % 1;
+    if (sigh < 0.6) {
+      ctx.strokeStyle = `rgba(255, 214, 130, ${0.55 * (1 - sigh / 0.6)})`;
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8 + sigh * 8, -44 - sigh * 6);
+      ctx.quadraticCurveTo(11 + sigh * 8, -47 - sigh * 6, 14 + sigh * 8, -44 - sigh * 6);
+      ctx.stroke();
+    }
+  } else if (cozy) {
+    const floatA = Math.sin(time * 1.6 + follower.seed * 8);
+    const floatB = Math.sin(time * 1.3 + follower.seed * 4 + 1.2);
+    // rising embers
+    for (let index = 0; index < 3; index += 1) {
+      const rise = (time * 0.7 + follower.seed * 5 + index * 0.37) % 1;
+      const ex = Math.sin(time * 2.2 + index * 2.1 + follower.seed * 9) * 7 + (index - 1) * 8;
+      ctx.fillStyle = `rgba(255, 170, 86, ${(1 - rise) * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(ex, -42 - rise * 34, 1.8 - rise * 0.8, 0, TAU);
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    drawMusicNote(
+      ctx,
+      20 + floatA * 2,
+      -62 - ((time * 7 + follower.seed * 11 + 4) % 9),
+      5.2,
+      '#ee7c61',
+      -0.14,
+    );
+    drawMusicNote(
+      ctx,
+      -20 - floatB * 2,
+      -58 - ((time * 6 + follower.seed * 17) % 9),
+      4.8,
+      '#f0a62e',
+      0.16,
+    );
+    ctx.restore();
+    drawSparkle(ctx, 14, -72 + floatA * 1.5, 3.2, 'rgba(255, 200, 120, 0.95)');
+    drawHeartShape(ctx, -13 + floatB * 1.5, -72, 4.2, 'rgba(255, 140, 120, 0.9)');
   } else if (follower.state === FollowerState.Flee) {
     const y = -62 - hop;
     ctx.fillStyle = '#ee7c61';

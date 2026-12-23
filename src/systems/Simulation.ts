@@ -83,17 +83,25 @@ export class Simulation implements SimulationContext {
   update(dt: number): void {
     const state = this.state;
     const altar = getAltar(state.buildings);
-    const worshipers = this.followers.countWorshipers(altar?.id ?? null);
-
-    if (altar && worshipers > 0) {
-      const rate = levelValue(BUILDING_DEFS.altar.faithPerWorshipper, altar.level, 0.02);
-      this.resources.addFaith(rate * worshipers * dt);
+    let worshipManaBonus = 0;
+    for (const building of state.buildings) {
+      const def = BUILDING_DEFS[building.type];
+      if (!def.worshipSlots) {
+        continue;
+      }
+      const worshipers = this.followers.countWorshipers(building.id);
+      if (worshipers === 0) {
+        continue;
+      }
+      const faithRate = levelValue(def.faithPerWorshipper, building.level, 0.02);
+      this.resources.addFaith(faithRate * worshipers * dt);
+      worshipManaBonus +=
+        levelValue(def.manaPerWorshipper, building.level, 0.06) * worshipers;
     }
 
     this.resources.update(dt, {
-      worshipers,
+      worshipManaBonus,
       sunEffects: this.powers.countActive('sunlight'),
-      altarLevel: altar?.level ?? 1,
     });
 
     this.world.update(dt, this.random);
@@ -103,7 +111,7 @@ export class Simulation implements SimulationContext {
     this.updateSunRewards(dt);
     this.updateSpawning(dt);
     this.particles.update(dt);
-    this.updateAltarPulse(dt, altar, worshipers);
+    this.updateAltarPulse(dt, altar);
     state.stats.playTime += dt;
   }
 
@@ -357,7 +365,6 @@ export class Simulation implements SimulationContext {
   private updateAltarPulse(
     dt: number,
     altar: ReturnType<typeof getAltar>,
-    _worshipers: number,
   ): void {
     this.pulseTimer -= dt;
     if (this.pulseTimer > 0 || !altar) {

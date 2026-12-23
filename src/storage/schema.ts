@@ -43,7 +43,7 @@ export class SaveError extends Error {
 
 const TERRAIN_TYPES = new Set<string>(Object.values(TerrainType));
 const PLANT_TYPES = new Set<string>(['none', 'grass', 'flower', 'tree']);
-const BUILDING_TYPES = new Set<string>(['altar', 'farm', 'orchard', 'house', 'watchtower']);
+const BUILDING_TYPES = new Set<string>(Object.keys(BUILDING_DEFS));
 const FOLLOWER_STATES = new Set<string>(Object.values(FollowerState));
 const WISH_TYPES = new Set<string>(['rain', 'sunlight', 'bless']);
 
@@ -146,13 +146,22 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
     ? (raw.state as FollowerState)
     : FollowerState.Idle;
   const state =
-    rawState === FollowerState.Flee || rawState === FollowerState.Cheer
+    rawState === FollowerState.Flee ||
+    rawState === FollowerState.Cheer ||
+    rawState === FollowerState.Cozy
       ? FollowerState.Idle
       : rawState;
   const wish =
     typeof raw.wish === 'string' && WISH_TYPES.has(raw.wish) ? (raw.wish as WishType) : null;
   const jobCandidate = integer(raw.jobId, 0);
   const jobId = jobCandidate > 0 && buildingIds.has(jobCandidate) ? jobCandidate : null;
+  const worshipCandidate = integer(raw.worshipId, 0);
+  const worshipId =
+    state === FollowerState.Worship &&
+    worshipCandidate > 0 &&
+    buildingIds.has(worshipCandidate)
+      ? worshipCandidate
+      : null;
   const targetAngle =
     typeof raw.targetAngle === 'number' && Number.isFinite(raw.targetAngle)
       ? wrapPositive(raw.targetAngle)
@@ -173,6 +182,7 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
     targetAngle,
     pathDir,
     jobId,
+    worshipId,
     energy: bounded(raw.energy, 100, 0, 100),
     wish,
     wishCooldown: bounded(raw.wishCooldown, 0, 0, 120),
