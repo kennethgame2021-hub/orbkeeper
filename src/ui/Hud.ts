@@ -975,7 +975,7 @@ export class Hud {
       if (value === 'move') {
         active = this.currentTool.kind === 'move' && !this.trayOpen;
       } else if (value === 'build-toggle') {
-        active = this.trayOpen;
+        active = this.trayOpen || this.currentTool.kind === 'build';
       } else if (isPowerType(value)) {
         active = this.currentTool.kind === 'power' && this.currentTool.power === value;
       }
@@ -1008,7 +1008,7 @@ export class Hud {
       text = '選擇建築或地形改造 · 點選「移動」或再次點擊「建造」可收起';
     } else if (this.currentTool.kind === 'build') {
       const def = BUILDING_DEFS[this.currentTool.building];
-      text = `${def.name}：點擊可建造的草地放置（${def.cost} 信仰）· 點選「移動」可取消`;
+      text = `${def.name}：點擊空地放置（${def.cost} 信仰）· 點「建造」可換建築・「移動」取消`;
     } else if (this.currentTool.kind === 'terrain') {
       const def = TERRAIN_ACTION_DEFS[this.currentTool.action];
       text = `${def.name}：${def.hint}（${def.cost} 信仰）· 點選「移動」可取消`;

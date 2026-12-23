@@ -407,10 +407,10 @@ export class Game {
     this.preview = null;
     this.hover = null;
     this.hoverKey = '';
-    this.trayOpen = tool.kind === 'build';
+    this.trayOpen = false;
     this.input.setToolHandler(this.createToolHandler(tool));
     this.hud.setTool(tool);
-    this.hud.setTrayOpen(this.trayOpen);
+    this.hud.setTrayOpen(false);
     this.audio.play('ui');
 
     if (tool.kind === 'move') {
