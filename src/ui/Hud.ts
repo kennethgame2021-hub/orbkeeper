@@ -3,12 +3,20 @@ import { BUILDABLE_TYPES, BUILDING_DEFS } from '../entities/buildings';
 import type { BuildingType } from '../entities/buildings';
 import {
   LOOK_GROUPS,
+  LOOK_TABS,
   getFollowerLook,
+  groupChoicesBySection,
   isLookField,
   randomLook,
   randomLookFor,
 } from '../entities/appearance';
-import type { FollowerLook, FollowerLookPatch, LookPreset } from '../entities/appearance';
+import type {
+  FollowerLook,
+  FollowerLookPatch,
+  LookGroup,
+  LookPreset,
+  LookTab,
+} from '../entities/appearance';
 import { FollowerState, createFollower } from '../entities/followers';
 import type { Follower } from '../entities/followers';
 import { POWER_DEFS, POWER_TYPES } from '../powers/powers';
@@ -114,6 +122,37 @@ function isTerrainAction(value: string | undefined): value is TerrainAction {
   return value !== undefined && (TERRAIN_ACTIONS as string[]).includes(value);
 }
 
+function isLookTab(value: string | undefined): value is LookTab {
+  return value !== undefined && LOOK_TABS.some((tab) => tab.id === value);
+}
+
+function renderLookGroup(group: LookGroup): string {
+  const sections =
+    group.kind === 'text' ? groupChoicesBySection(group.choices) : [{ label: '', choices: group.choices }];
+  const content = sections
+    .map((section) => {
+      const options = section.choices
+        .map((choice) => {
+          if (group.kind === 'color') {
+            return `<button type="button" class="look-swatch-btn" data-look-field="${group.field}" data-look-value="${choice.value}" title="${choice.label}" aria-label="${group.label}：${choice.label}" aria-pressed="false"><span class="look-swatch" style="--swatch:${choice.color ?? '#cccccc'}"></span><span class="look-swatch-name">${choice.label}</span></button>`;
+          }
+          return `<button type="button" class="look-chip" data-look-field="${group.field}" data-look-value="${choice.value}" aria-pressed="false">${choice.label}</button>`;
+        })
+        .join('');
+      const heading = section.label
+        ? `<span class="look-section-label">${section.label}</span>`
+        : '';
+      const optionsClass =
+        group.kind === 'color' ? 'look-options look-options--swatches' : 'look-options';
+      return `${heading}<div class="${optionsClass}">${options}</div>`;
+    })
+    .join('');
+  return `<div class="look-group">
+    <span class="look-label">${group.label}</span>
+    ${content}
+  </div>`;
+}
+
 export class Hud {
   private readonly element: HTMLElement;
   private readonly hint: HTMLElement;
@@ -173,6 +212,7 @@ export class Hud {
   private currentLook: { followerId: number; name: string; look: FollowerLook } | null = null;
   private lookFollowerId: number | null = null;
   private lookState: FollowerLook | null = null;
+  private lookTab: LookTab = 'outfit';
   private previewFollower: Follower | null = null;
   private lookPreviewRaf = 0;
 
@@ -406,8 +446,26 @@ export class Hud {
     this.lookTitle.textContent = `${current.name}的造型沙龍`;
     this.lookModal.classList.add('is-open');
     this.updatePreviewFollower();
+    this.setLookTab(this.lookTab);
     this.syncLookOptions();
     this.startLookPreview();
+  }
+
+  private setLookTab(tab: LookTab): void {
+    this.lookTab = tab;
+    this.lookModal.querySelectorAll<HTMLButtonElement>('[data-look-tab]').forEach((button) => {
+      const active = button.dataset.lookTab === tab;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+    this.lookModal.querySelectorAll<HTMLElement>('[data-look-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.lookPanel !== tab;
+    });
+    const groups = this.lookModal.querySelector<HTMLElement>('.look-groups');
+    if (groups) {
+      groups.scrollTop = 0;
+    }
   }
 
   private updatePreviewFollower(): void {
@@ -660,19 +718,16 @@ export class Hud {
       </button>`;
     }).join('');
 
-    const lookGroups = LOOK_GROUPS.map((group) => {
-      const options = group.choices
-        .map((choice) => {
-          if (group.kind === 'color') {
-            return `<button type="button" class="look-swatch" data-look-field="${group.field}" data-look-value="${choice.value}" title="${choice.label}" aria-label="${group.label}：${choice.label}" aria-pressed="false" style="--swatch:${choice.color ?? '#cccccc'}"></button>`;
-          }
-          return `<button type="button" class="look-chip" data-look-field="${group.field}" data-look-value="${choice.value}" aria-pressed="false">${choice.label}</button>`;
-        })
+    const lookTabs = LOOK_TABS.map(
+      (tab) =>
+        `<button type="button" class="look-tab" role="tab" id="look-tab-${tab.id}" data-look-tab="${tab.id}" aria-controls="look-panel-${tab.id}" aria-selected="false" tabindex="-1">${tab.label}</button>`,
+    ).join('');
+
+    const lookPanels = LOOK_TABS.map((tab) => {
+      const groups = LOOK_GROUPS.filter((group) => group.tab === tab.id)
+        .map((group) => renderLookGroup(group))
         .join('');
-      return `<div class="look-group">
-        <span class="look-label">${group.label}</span>
-        <div class="look-options">${options}</div>
-      </div>`;
+      return `<div class="look-panel" role="tabpanel" id="look-panel-${tab.id}" aria-labelledby="look-tab-${tab.id}" data-look-panel="${tab.id}" hidden>${groups}</div>`;
     }).join('');
 
     return `
@@ -815,7 +870,10 @@ export class Hud {
               <canvas class="look-preview" data-look-preview aria-label="造型預覽"></canvas>
               <p class="look-tip">點選選項，立即換裝</p>
             </div>
-            <div class="look-groups">${lookGroups}</div>
+            <div class="look-customize">
+              <div class="look-tabs" role="tablist" aria-label="造型分類">${lookTabs}</div>
+              <div class="look-groups">${lookPanels}</div>
+            </div>
           </div>
           <div class="look-footer">
             <div class="look-presets">
@@ -968,6 +1026,15 @@ export class Hud {
 
     if (target === this.lookModal) {
       this.closeLookModal();
+      return;
+    }
+
+    const lookTabButton = target.closest<HTMLButtonElement>('[data-look-tab]');
+    if (lookTabButton) {
+      const tab = lookTabButton.dataset.lookTab;
+      if (isLookTab(tab)) {
+        this.setLookTab(tab);
+      }
       return;
     }
 

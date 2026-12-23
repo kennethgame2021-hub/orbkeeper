@@ -1,6 +1,7 @@
 import { BUILDING_DEFS, getAltar, levelValue } from './buildings';
 import type { Building } from './buildings';
 import {
+  FOLLOWER_NAMES,
   FollowerState,
   WISH_COOLDOWN_MAX,
   WISH_COOLDOWN_MIN,
@@ -24,6 +25,16 @@ import type { SimulationContext } from '../systems/SimContext';
 const ARRIVE_EPSILON = 0.006;
 const WISH_TYPES: WishType[] = ['rain', 'sunlight', 'bless'];
 export const FOLLOWER_NAME_MAX = 12;
+const SPOT_MIN_GAP_TILES = 0.62;
+const SPAWN_MIN_GAP_TILES = 0.78;
+const SPAWN_SPREAD_TILES = 6;
+const WORSHIP_SPREAD_TILES = 0.84;
+const WORK_SPREAD_TILES = 0.72;
+const WORK_INNER_SPREAD_TILES = 0.42;
+const REST_SPREAD_TILES = 1.3;
+const SEPARATION_TRIGGER_TILES = 0.45;
+const SEPARATION_TARGET_TILES = 0.62;
+const SEPARATION_INTERVAL = 0.4;
 
 export interface DropResult {
   assignment: 'work' | 'worship' | 'rest' | null;
@@ -39,6 +50,7 @@ export interface RenameResult {
 
 export class FollowerSystem {
   private delightCooldown = 0;
+  private separationTimer = 0;
 
   constructor(private readonly ctx: SimulationContext) {}
 
@@ -49,6 +61,11 @@ export class FollowerSystem {
         continue;
       }
       this.updateFollower(follower, dt);
+    }
+    this.separationTimer += dt;
+    if (this.separationTimer >= SEPARATION_INTERVAL) {
+      this.separationTimer = 0;
+      this.separateStationaryFollowers();
     }
   }
 
@@ -85,7 +102,12 @@ export class FollowerSystem {
     follower.sunJoy = 0;
     follower.jobId = null;
     const snapped = this.ctx.world.nearestWalkable(angle, 4) ?? wrapPositive(angle);
-    follower.angle = snapped;
+    follower.angle = this.pickOpenAngle(
+      snapped,
+      this.ringOffsets(1.5, 0.5),
+      follower.id,
+      SPOT_MIN_GAP_TILES,
+    );
     follower.facing = 1;
     follower.state = FollowerState.Idle;
     follower.stateTimer = 2.2 + this.ctx.random() * 1.8;
@@ -150,7 +172,17 @@ export class FollowerSystem {
 
   spawn(angle: number, options: FollowerSpawnOptions = {}): Follower {
     const state = this.ctx.state;
-    const follower = createFollower(state.nextId++, angle, options);
+    const spot = this.pickOpenAngle(
+      angle,
+      this.ringOffsets(SPAWN_SPREAD_TILES, 0.5),
+      -1,
+      SPAWN_MIN_GAP_TILES,
+    );
+    const follower = createFollower(
+      state.nextId++,
+      spot,
+      options.name === undefined ? { ...options, name: this.pickFollowerName() } : options,
+    );
     state.followers.push(follower);
 
     const altitude = this.ctx.world.heightAtAngle(follower.angle) + 28;
@@ -242,8 +274,14 @@ export class FollowerSystem {
       if (!notified.has(follower.id) && distance <= radiusRad * 2.2) {
         notified.add(follower.id);
         if (follower.state !== FollowerState.Flee) {
-          const target = wrapPositive(
+          const preferred = wrapPositive(
             centerAngle + (this.ctx.random() * 2 - 1) * radiusRad * 0.6,
+          );
+          const target = this.pickOpenAngle(
+            preferred,
+            this.ringOffsets(2.4, 0.6),
+            follower.id,
+            SPOT_MIN_GAP_TILES,
           );
           this.setCheer(follower, target, 2.1 + this.ctx.random() * 0.6);
         }
@@ -548,8 +586,13 @@ export class FollowerSystem {
     const candidate = wrapPositive(
       follower.angle + (this.ctx.random() * 2 - 1) * TILE_ANGLE * 7,
     );
-    const snapped = this.ctx.world.nearestWalkable(candidate, 4);
-    if (snapped === null || angleDistanceTiles(follower.angle, snapped) < 0.7) {
+    const snapped = this.pickOpenAngle(
+      this.ensureWalkableAngle(candidate, 3),
+      this.ringOffsets(2.0, 0.5),
+      follower.id,
+      SPOT_MIN_GAP_TILES,
+    );
+    if (angleDistanceTiles(follower.angle, snapped) < 0.7) {
       this.enterIdle(follower, 0.8 + this.ctx.random() * 1.2);
       return;
     }
@@ -584,9 +627,18 @@ export class FollowerSystem {
     } else if (altar) {
       target = tileCenterAngle(altar.tileIndex);
     }
-    const snapped =
-      target !== null ? this.ctx.world.nearestWalkable(target, 3) : follower.angle;
-    const goal = snapped ?? follower.angle;
+    const goal =
+      target !== null
+        ? this.pickOpenAngle(
+            target,
+            [
+              ...this.slotOffsets(6, REST_SPREAD_TILES),
+              ...this.slotOffsets(4, WORK_INNER_SPREAD_TILES),
+            ],
+            follower.id,
+            0.5,
+          )
+        : follower.angle;
     const direction = pickPathDirection(follower.angle, goal, (index) => this.isBlocked(index));
     follower.state = FollowerState.Rest;
     follower.stateTimer = 4.8;
@@ -628,8 +680,7 @@ export class FollowerSystem {
   }
 
   private setCheer(follower: Follower, target: number, timer: number): void {
-    const snapped = nearestWalkableAngle(target, 3, (index) => this.ctx.world.isWalkable(index));
-    const goal = snapped ?? follower.angle;
+    const goal = this.ensureWalkableAngle(target, 3);
     const direction = pickPathDirection(follower.angle, goal, (index) => this.isBlocked(index));
     follower.state = FollowerState.Cheer;
     follower.stateTimer = timer;
@@ -704,14 +755,207 @@ export class FollowerSystem {
 
   private workSlotAngle(follower: Follower, building: Building): number {
     const center = tileCenterAngle(building.tileIndex);
-    const offset = (((follower.id * 7 + building.id) % 5) - 2) * 0.1 * TILE_ANGLE;
-    return wrapPositive(center + offset);
+    const def = BUILDING_DEFS[building.type];
+    const slots = levelValue(def.workerSlots ?? [1], building.level, 1);
+    const offsets = [
+      ...this.slotOffsets(slots, WORK_SPREAD_TILES),
+      ...this.slotOffsets(slots, WORK_INNER_SPREAD_TILES),
+    ];
+    return this.pickOpenAngle(center, offsets, follower.id, 0.45);
   }
 
   private worshipSlotAngle(follower: Follower, altar: Building): number {
     const center = tileCenterAngle(altar.tileIndex);
-    const offset = ((follower.id % 2 === 0 ? -1 : 1) * 0.24 + ((follower.id % 3) - 1) * 0.04) * TILE_ANGLE;
-    return wrapPositive(center + offset);
+    const slots = levelValue(BUILDING_DEFS.altar.worshipSlots, altar.level, 2);
+    const offsets = [
+      ...this.slotOffsets(slots, WORSHIP_SPREAD_TILES),
+      ...this.slotOffsets(slots, 0.42),
+    ];
+    return this.pickOpenAngle(center, offsets, follower.id, 0.5);
+  }
+
+  private pickFollowerName(): string {
+    const used = new Set(this.ctx.state.followers.map((follower) => follower.name));
+    const start = this.ctx.state.nextId % FOLLOWER_NAMES.length;
+    for (let step = 0; step < FOLLOWER_NAMES.length; step += 1) {
+      const candidate = FOLLOWER_NAMES[(start + step) % FOLLOWER_NAMES.length] ?? '';
+      if (candidate.length > 0 && !used.has(candidate)) {
+        return candidate;
+      }
+    }
+    const base = FOLLOWER_NAMES[start] ?? '信徒';
+    return `${base}${Math.floor(this.ctx.state.nextId / FOLLOWER_NAMES.length) + 1}`;
+  }
+
+  private isStationary(follower: Follower): boolean {
+    if (follower.held || !follower.arrived) {
+      return false;
+    }
+    switch (follower.state) {
+      case FollowerState.Idle:
+      case FollowerState.Rest:
+      case FollowerState.Work:
+      case FollowerState.Worship:
+      case FollowerState.Cheer:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private separateStationaryFollowers(): void {
+    const followers = this.ctx.state.followers;
+    if (followers.length < 2) {
+      return;
+    }
+    for (let first = 0; first < followers.length; first += 1) {
+      const a = followers[first];
+      if (!this.isStationary(a)) {
+        continue;
+      }
+      for (let second = first + 1; second < followers.length; second += 1) {
+        const b = followers[second];
+        if (!this.isStationary(b)) {
+          continue;
+        }
+        if (angleDistanceTiles(a.angle, b.angle) >= SEPARATION_TRIGGER_TILES) {
+          continue;
+        }
+        const mover = a.id > b.id ? a : b;
+        this.nudgeStationaryFollower(mover);
+      }
+    }
+  }
+
+  private nudgeStationaryFollower(mover: Follower): void {
+    const constraint = this.stationaryConstraint(mover);
+    const occupied = this.occupiedAngles(mover.id);
+    let bestAngle: number | null = null;
+    let bestGap = -1;
+    for (const offset of this.ringOffsets(1.75, 0.25)) {
+      const candidate = wrapPositive(mover.angle + offset * TILE_ANGLE);
+      if (!this.ctx.world.isWalkable(this.ctx.world.getTileIndexAtAngle(candidate))) {
+        continue;
+      }
+      if (
+        constraint !== null &&
+        angleDistanceTiles(candidate, constraint.angle) > constraint.maxOffsetTiles
+      ) {
+        continue;
+      }
+      let gap = Infinity;
+      for (const other of occupied) {
+        const distance = angleDistanceTiles(candidate, other);
+        if (distance < gap) {
+          gap = distance;
+        }
+      }
+      if (gap >= SEPARATION_TARGET_TILES) {
+        mover.angle = candidate;
+        if (mover.targetAngle !== null) {
+          mover.targetAngle = candidate;
+        }
+        return;
+      }
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestAngle = candidate;
+      }
+    }
+    if (bestAngle !== null && bestGap > SEPARATION_TRIGGER_TILES) {
+      mover.angle = bestAngle;
+      if (mover.targetAngle !== null) {
+        mover.targetAngle = bestAngle;
+      }
+    }
+  }
+
+  private stationaryConstraint(
+    follower: Follower,
+  ): { angle: number; maxOffsetTiles: number } | null {
+    if (follower.state === FollowerState.Worship) {
+      const altar = getAltar(this.ctx.state.buildings);
+      if (altar) {
+        return { angle: tileCenterAngle(altar.tileIndex), maxOffsetTiles: 0.95 };
+      }
+      return null;
+    }
+    if (follower.state === FollowerState.Work && follower.jobId !== null) {
+      const building = this.ctx.buildings.getById(follower.jobId);
+      if (building) {
+        return { angle: tileCenterAngle(building.tileIndex), maxOffsetTiles: 1.0 };
+      }
+    }
+    return null;
+  }
+
+  private slotOffsets(count: number, maxSpreadTiles: number): number[] {
+    if (count <= 1) {
+      return [0];
+    }
+    const offsets: number[] = [];
+    for (let index = 0; index < count; index += 1) {
+      offsets.push(-maxSpreadTiles + (2 * maxSpreadTiles * index) / (count - 1));
+    }
+    return offsets.sort((a, b) => Math.abs(a) - Math.abs(b));
+  }
+
+  private ringOffsets(maxTiles: number, stepTiles: number): number[] {
+    const offsets = [0];
+    for (let offset = stepTiles; offset <= maxTiles + 1e-6; offset += stepTiles) {
+      offsets.push(offset, -offset);
+    }
+    return offsets;
+  }
+
+  private occupiedAngles(excludeId: number): number[] {
+    const angles: number[] = [];
+    for (const other of this.ctx.state.followers) {
+      if (other.id === excludeId || other.held) {
+        continue;
+      }
+      angles.push(other.targetAngle ?? other.angle);
+    }
+    return angles;
+  }
+
+  private pickOpenAngle(
+    center: number,
+    offsetsTiles: number[],
+    excludeId: number,
+    minGapTiles: number,
+  ): number {
+    const occupied = this.occupiedAngles(excludeId);
+    let bestAngle: number | null = null;
+    let bestGap = -1;
+    for (const offset of offsetsTiles) {
+      const candidate = wrapPositive(center + offset * TILE_ANGLE);
+      if (!this.ctx.world.isWalkable(this.ctx.world.getTileIndexAtAngle(candidate))) {
+        continue;
+      }
+      let gap = Infinity;
+      for (const other of occupied) {
+        const distance = angleDistanceTiles(candidate, other);
+        if (distance < gap) {
+          gap = distance;
+        }
+      }
+      if (gap >= minGapTiles) {
+        return candidate;
+      }
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestAngle = candidate;
+      }
+    }
+    return bestAngle ?? wrapPositive(center);
+  }
+
+  private ensureWalkableAngle(angle: number, maxTiles: number): number {
+    if (this.ctx.world.isWalkable(this.ctx.world.getTileIndexAtAngle(angle))) {
+      return wrapPositive(angle);
+    }
+    return this.ctx.world.nearestWalkable(angle, maxTiles) ?? wrapPositive(angle);
   }
 
   private isBlocked(index: number): boolean {

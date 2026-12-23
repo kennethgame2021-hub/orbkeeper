@@ -87,6 +87,22 @@ export const FOLLOWER_NAMES = [
   '跳跳',
   '綿綿',
   '柚柚',
+  '布丁',
+  '麻糬',
+  '湯圓',
+  '芋圓',
+  '珍珠',
+  '粉圓',
+  '紅豆',
+  '抹茶',
+  '芝麻',
+  '花生',
+  '奶昔',
+  '豆漿',
+  '饅頭',
+  '包子',
+  '年糕',
+  '橘子',
 ];
 
 export const STATE_LABELS: Record<FollowerState, string> = {

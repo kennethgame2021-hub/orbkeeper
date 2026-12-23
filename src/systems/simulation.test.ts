@@ -16,7 +16,7 @@ import {
   SUN_REWARD_FAITH,
   SUN_REWARD_MANA,
 } from '../powers/rewards';
-import { tileCenterAngle, tileIndexAtAngle } from '../world/arc';
+import { angleDistanceTiles, tileCenterAngle, tileIndexAtAngle } from '../world/arc';
 import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
 
 const view: SimViewport = {
@@ -397,6 +397,42 @@ describe('simulation: followers and buildings economy', () => {
     const restDrop = sim.followers.dropFollower(rester.id, tileCenterAngle(1));
     expect(restDrop.assignment).toBe('rest');
     expect(rester.state).toBe(FollowerState.Rest);
+  });
+
+  it('spreads newcomers around the altar and keeps stationary followers from piling up', () => {
+    const { sim } = createSim();
+    for (let index = 0; index < 11; index += 1) {
+      sim.debugSpawnFollower();
+    }
+    expect(sim.state.followers).toHaveLength(14);
+    const names = sim.state.followers.map((follower) => follower.name);
+    expect(new Set(names).size).toBe(names.length);
+
+    const sorted = [...sim.state.followers].sort((a, b) => a.angle - b.angle);
+    let minSpawnGap = Infinity;
+    for (let index = 1; index < sorted.length; index += 1) {
+      minSpawnGap = Math.min(minSpawnGap, angleDistanceTiles(sorted[index - 1].angle, sorted[index].angle));
+    }
+    expect(minSpawnGap).toBeGreaterThanOrEqual(0.45);
+
+    advance(sim, 12);
+    const stationaryStates: FollowerState[] = [
+      FollowerState.Idle,
+      FollowerState.Rest,
+      FollowerState.Work,
+      FollowerState.Worship,
+      FollowerState.Cheer,
+    ];
+    const stationary = sim.state.followers.filter(
+      (follower) => follower.arrived && stationaryStates.includes(follower.state),
+    );
+    for (let first = 0; first < stationary.length; first += 1) {
+      for (let second = first + 1; second < stationary.length; second += 1) {
+        expect(
+          angleDistanceTiles(stationary[first].angle, stationary[second].angle),
+        ).toBeGreaterThanOrEqual(0.35);
+      }
+    }
   });
 
   it('reclaims water into buildable grass and spends faith', () => {
