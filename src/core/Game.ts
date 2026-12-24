@@ -1,4 +1,6 @@
-import { RAD_TO_DEG } from './math';
+import { RAD_TO_DEG, clamp } from './math';
+import { dragEdgePan } from './edgePan';
+import { followerDragPose } from './dragPose';
 import { GameLoop } from './GameLoop';
 import { InputRouter } from './InputRouter';
 import type { SurfacePointer, SurfaceToolHandler } from './InputRouter';
@@ -65,22 +67,23 @@ const TILE_STATUS_LABELS = {
   sunlit: '日照中',
 };
 
-interface FollowerDragState {
-  kind: 'follower';
-  followerId: number;
+interface DragStateBase {
   startX: number;
   startY: number;
+  lastX: number;
+  lastY: number;
   pointerType: string;
   moved: boolean;
 }
 
-interface BuildingDragState {
+interface FollowerDragState extends DragStateBase {
+  kind: 'follower';
+  followerId: number;
+}
+
+interface BuildingDragState extends DragStateBase {
   kind: 'building';
   buildingId: number;
-  startX: number;
-  startY: number;
-  pointerType: string;
-  moved: boolean;
   tileIndex: number;
 }
 
@@ -233,7 +236,14 @@ export class Game {
   }
 
   private frame = (dt: number, elapsed: number): void => {
+    const drag = this.dragState;
+    if (drag && drag.moved) {
+      this.view.rotateBy(dragEdgePan(drag.lastX, this.view.width, dt));
+    }
     this.view.update(dt);
+    if (drag && drag.moved) {
+      this.applyDragTarget(drag);
+    }
     this.simulation.update(dt);
     this.autosaveTimer += dt;
     if (this.autosaveTimer >= 10) {
@@ -744,6 +754,8 @@ export class Game {
         followerId: follower.id,
         startX: local.x,
         startY: local.y,
+        lastX: local.x,
+        lastY: local.y,
         pointerType,
         moved: false,
       };
@@ -758,6 +770,8 @@ export class Game {
         buildingId: building.id,
         startX: local.x,
         startY: local.y,
+        lastX: local.x,
+        lastY: local.y,
         pointerType,
         moved: false,
         tileIndex: building.tileIndex,
@@ -775,6 +789,8 @@ export class Game {
       return;
     }
     const local = this.clientToLocal(clientX, clientY);
+    drag.lastX = local.x;
+    drag.lastY = local.y;
     if (!drag.moved) {
       const threshold = drag.pointerType === 'touch' ? 8 : 4;
       if (Math.hypot(local.x - drag.startX, local.y - drag.startY) <= threshold) {
@@ -814,23 +830,33 @@ export class Game {
       }
     }
 
+    this.applyDragTarget(drag);
+  };
+
+  private applyDragTarget(drag: FollowerDragState | BuildingDragState): void {
     if (drag.kind === 'building') {
-      drag.tileIndex = tileIndexAtAngle(this.view.screenToAngle(local.x));
+      drag.tileIndex = tileIndexAtAngle(this.dragAngleAt(drag.lastX));
       return;
     }
-
     const follower = this.simulation.state.followers.find(
       (item) => item.id === drag.followerId,
     );
     if (!follower || !follower.held) {
       return;
     }
-    const angle = this.view.screenToAngle(local.x);
-    const ground = this.view.surfacePoint(angle, this.simulation.world.heightAtAngle(angle));
-    const lift = Math.max(0, Math.min(96, (ground.y - local.y) / this.view.zoom));
-    follower.angle = wrapPositive(angle);
-    follower.heldLift = lift;
-  };
+    const pose = followerDragPose(
+      this.view,
+      (angle) => this.simulation.world.heightAtAngle(angle),
+      drag.lastX,
+      drag.lastY,
+    );
+    follower.angle = pose.angle;
+    follower.heldLift = pose.lift;
+  }
+
+  private dragAngleAt(localX: number): number {
+    return this.view.screenToAngle(clamp(localX, 0, this.view.width));
+  }
 
   private handleGrabEnd = (clientX: number, clientY: number, cancelled: boolean): void => {
     const drag = this.dragState;
@@ -841,7 +867,13 @@ export class Game {
     }
 
     if (drag.kind === 'building') {
-      this.finishBuildingDrag(drag, clientX, clientY, cancelled);
+      if (!cancelled && drag.moved) {
+        const local = this.clientToLocal(clientX, clientY);
+        drag.lastX = local.x;
+        drag.lastY = local.y;
+        this.applyDragTarget(drag);
+      }
+      this.finishBuildingDrag(drag, cancelled);
       return;
     }
 
@@ -860,12 +892,15 @@ export class Game {
     }
 
     const local = this.clientToLocal(clientX, clientY);
+    if (!cancelled) {
+      drag.lastX = local.x;
+      drag.lastY = local.y;
+      this.applyDragTarget(drag);
+    }
     const current = this.simulation.state.followers.find(
       (item) => item.id === drag.followerId,
     );
-    const angle = cancelled
-      ? (current?.angle ?? 0)
-      : this.view.screenToAngle(local.x);
+    const angle = current?.angle ?? 0;
     const result = this.simulation.followers.dropFollower(drag.followerId, angle);
     this.audio.play('ui');
     if (!cancelled) {
@@ -889,12 +924,7 @@ export class Game {
     this.refreshHud(true);
   };
 
-  private finishBuildingDrag(
-    drag: BuildingDragState,
-    clientX: number,
-    clientY: number,
-    cancelled: boolean,
-  ): void {
+  private finishBuildingDrag(drag: BuildingDragState, cancelled: boolean): void {
     const building = this.simulation.buildings.getById(drag.buildingId);
     if (!building) {
       return;
@@ -915,8 +945,7 @@ export class Game {
     }
 
     if (!cancelled) {
-      const local = this.clientToLocal(clientX, clientY);
-      const targetTile = tileIndexAtAngle(this.view.screenToAngle(local.x));
+      const targetTile = drag.tileIndex;
       if (targetTile !== building.tileIndex) {
         const result = this.simulation.buildings.move(building.id, targetTile);
         if (result.ok) {

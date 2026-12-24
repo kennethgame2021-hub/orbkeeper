@@ -831,7 +831,7 @@ export class Hud {
       </section>
 
       <nav class="dock panel" aria-label="神蹟與建造工具">
-        <button type="button" class="tool-btn tool-btn--move" data-tool="move" title="移動視角：拖曳環繞星球，拖曳信徒或建築可搬移，點擊選取">
+        <button type="button" class="tool-btn tool-btn--move" data-tool="move" title="移動視角：拖曳環繞星球，拖曳信徒或建築可搬移（靠近畫面左右邊緣會自動轉動），點擊選取">
           <span class="tool-icon">${ICONS.move}</span>
           <span class="tool-label">移動</span>
           <span class="tool-cost">拖曳／選取</span>
@@ -1020,9 +1020,9 @@ export class Hud {
         text = `${def.name}：點擊或拖曳星球施放（${def.cost} 魔力）· 再按一次取消`;
       }
     } else if (coarse) {
-      text = '單指拖曳星球 · 拖曳信徒或建築搬移 · 雙指縮放';
+      text = '拖曳星球／信徒／建築 · 靠左右邊緣自動轉動星球 · 雙指縮放';
     } else {
-      text = '拖曳星球 · 拖曳信徒或建築搬移 · 滾輪縮放';
+      text = '拖曳星球 · 拖曳信徒／建築搬移（靠近左右邊緣會自動轉動星球）· 滾輪縮放';
     }
     this.hint.innerHTML = `<span class="hint-dot" aria-hidden="true"></span><span>${text}</span>`;
   }

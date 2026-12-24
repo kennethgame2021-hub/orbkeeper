@@ -128,6 +128,13 @@ export class PlanetViewController implements SimViewport {
     }
   }
 
+  rotateBy(radians: number): void {
+    if (Number.isFinite(radians)) {
+      this.targetAngle += radians;
+    }
+    this.angleVelocity = 0;
+  }
+
   beginPinch(spanPx: number): void {
     this.pinching = true;
     this.panning = false;
