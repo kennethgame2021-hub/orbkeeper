@@ -77,7 +77,8 @@ button {
 }
 
 #scene.is-dragging,
-#scene.is-grabbing-follower {
+#scene.is-grabbing-follower,
+#scene.is-grabbing-building {
   cursor: grabbing;
 }
 

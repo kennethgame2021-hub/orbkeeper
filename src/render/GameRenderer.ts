@@ -21,11 +21,19 @@ import {
 import { TERRAIN_ACTION_DEFS, TERRAIN_INFO, TerrainType } from '../world/terrain';
 import type { Tile } from '../world/terrain';
 
+export interface BuildingDragPreview {
+  buildingId: number;
+  tileIndex: number;
+  valid: boolean;
+  reason: string;
+}
+
 export interface RenderState {
   selection: Selection;
   hover: InfoSource | null;
   preview: ToolPreview | null;
   activeTool: Tool;
+  buildingDrag: BuildingDragPreview | null;
 }
 
 interface SkyCloud {
@@ -1123,7 +1131,11 @@ export class GameRenderer {
       return alphaA - alphaB;
     });
 
+    const draggedId = state.buildingDrag?.buildingId ?? null;
     for (const building of buildings) {
+      if (building.id === draggedId) {
+        continue;
+      }
       const center = tileCenterAngle(building.tileIndex);
       const alpha = wrapAngle(center - this.view.angle);
       if (Math.abs(alpha) > 1.62) {
@@ -1212,27 +1224,75 @@ export class GameRenderer {
       });
       ctx.globalAlpha = 1;
       const markY = -(BUILDING_DEFS[buildingType].hitHeight / artScale + 14);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(0, markY, 10, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      if (preview.valid) {
-        ctx.moveTo(-4.5, markY);
-        ctx.lineTo(-1.2, markY + 3.6);
-        ctx.lineTo(5, markY - 3.8);
-      } else {
-        ctx.moveTo(-4, markY - 4);
-        ctx.lineTo(4, markY + 4);
-        ctx.moveTo(4, markY - 4);
-        ctx.lineTo(-4, markY + 4);
-      }
-      ctx.stroke();
+      this.drawTileMarker(ctx, preview.valid, color, markY);
       ctx.restore();
     }
+
+    const drag = state.buildingDrag;
+    if (drag) {
+      const building = sim.buildings.getById(drag.buildingId);
+      if (building) {
+        const tileIndex = drag.tileIndex;
+        const tile = sim.world.getTile(tileIndex);
+        const center = tileCenterAngle(tileIndex);
+        const color = drag.valid ? '#5fcf8a' : '#ef7c6b';
+        this.drawArcBand(
+          ctx,
+          sim,
+          center,
+          TILE_ANGLE * 0.5,
+          rgba(color, 0.3),
+          color,
+          Math.max(2, 3 * this.view.zoom),
+          5,
+          20,
+        );
+        const t = this.view.localTransform(center, sim.world.heightAtAngle(center));
+        const artScale = BUILDING_ART_SCALE[building.type];
+        ctx.save();
+        ctx.translate(t.x, t.y);
+        ctx.rotate(t.rotation);
+        ctx.scale(this.view.zoom * artScale, this.view.zoom * artScale);
+        ctx.globalAlpha = drag.valid ? 0.66 : 0.42;
+        const worshipers =
+          building.type === 'altar' ? sim.followers.countWorshipers(building.id) : 0;
+        drawBuildingArt(ctx, building, tile, time, worshipers, {
+          waterSide: sim.world.waterSideAt(tileIndex),
+          raining: building.type === 'fountain' && sim.buildings.isRainingAt(center),
+        });
+        ctx.globalAlpha = 1;
+        const markY = -(BUILDING_DEFS[building.type].hitHeight / artScale + 14);
+        this.drawTileMarker(ctx, drag.valid, color, markY);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawTileMarker(
+    ctx: CanvasRenderingContext2D,
+    valid: boolean,
+    color: string,
+    markY: number,
+  ): void {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, markY, 10, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (valid) {
+      ctx.moveTo(-4.5, markY);
+      ctx.lineTo(-1.2, markY + 3.6);
+      ctx.lineTo(5, markY - 3.8);
+    } else {
+      ctx.moveTo(-4, markY - 4);
+      ctx.lineTo(4, markY + 4);
+      ctx.moveTo(4, markY - 4);
+      ctx.lineTo(-4, markY + 4);
+    }
+    ctx.stroke();
   }
 
   private drawSelectionGlow(ctx: CanvasRenderingContext2D, radius: number, time: number): void {

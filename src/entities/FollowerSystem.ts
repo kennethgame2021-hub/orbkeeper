@@ -46,11 +46,15 @@ const COZY_CHANCE = 0.35;
 const COZY_SPREAD_TILES = 0.9;
 const COZY_INNER_SPREAD_TILES = 0.55;
 const FOUNTAIN_SPREAD_TILES = 0.75;
+const WORK_ENERGY_DRAIN = 0.34;
+const MIN_WORK_STAY = 20;
+const DROP_BUILDING_SNAP_TILES = 0.58;
 
 export interface DropResult {
   assignment: 'work' | 'worship' | 'rest' | null;
   buildingName: string;
   followerName: string;
+  replacedName?: string;
 }
 
 export interface RenameResult {
@@ -114,7 +118,11 @@ export class FollowerSystem {
     follower.sunJoy = 0;
     follower.jobId = null;
     follower.worshipId = null;
-    const snapped = this.ctx.world.nearestWalkable(angle, 4) ?? wrapPositive(angle);
+
+    const building = this.findDropBuilding(angle);
+    const snapped = building
+      ? tileCenterAngle(building.tileIndex)
+      : this.ctx.world.nearestWalkable(angle, 4) ?? wrapPositive(angle);
     follower.angle = this.pickOpenAngle(
       snapped,
       this.ringOffsets(1.5, 0.5),
@@ -123,14 +131,12 @@ export class FollowerSystem {
     );
     follower.facing = 1;
     follower.state = FollowerState.Idle;
-    follower.stateTimer = 2.2 + this.ctx.random() * 1.8;
+    follower.stateTimer = 3 + this.ctx.random() * 2.5;
     follower.stateTime = 0;
     follower.arrived = true;
     follower.targetAngle = null;
     follower.pathDir = 0;
 
-    const tile = this.ctx.world.getTileAtAngle(snapped);
-    const building = tile.buildingId !== null ? this.ctx.buildings.getById(tile.buildingId) : null;
     if (building) {
       const def = BUILDING_DEFS[building.type];
       result.buildingName = def.name;
@@ -138,12 +144,22 @@ export class FollowerSystem {
         const slots = levelValue(def.workerSlots, building.level, 1);
         const assigned = this.ctx.state.followers.filter(
           (other) => other.id !== follower.id && other.jobId === building.id,
-        ).length;
-        if (assigned < slots) {
-          follower.jobId = building.id;
-          this.startWork(follower, building);
-          result.assignment = 'work';
+        );
+        if (assigned.length >= slots) {
+          const displaced = [...assigned].sort(
+            (a, b) => a.energy - b.energy || a.id - b.id,
+          )[0];
+          if (displaced) {
+            displaced.jobId = null;
+            if (displaced.state === FollowerState.Work) {
+              this.enterIdle(displaced, 0.8 + this.ctx.random() * 0.8);
+            }
+            result.replacedName = displaced.name;
+          }
         }
+        follower.jobId = building.id;
+        this.startWork(follower, building);
+        result.assignment = 'work';
       } else if (isWorshipBuilding(building.type)) {
         const slots = levelValue(def.worshipSlots, building.level, 2);
         const heading = this.ctx.state.followers.filter(
@@ -184,6 +200,19 @@ export class FollowerSystem {
       kind: 'star',
     });
     return result;
+  }
+
+  private findDropBuilding(angle: number): Building | null {
+    let best: Building | null = null;
+    let bestDistance = Infinity;
+    for (const building of this.ctx.state.buildings) {
+      const distance = Math.abs(shortestAngleDelta(angle, tileCenterAngle(building.tileIndex)));
+      if (distance <= TILE_ANGLE * DROP_BUILDING_SNAP_TILES && distance < bestDistance) {
+        bestDistance = distance;
+        best = building;
+      }
+    }
+    return best;
   }
 
   spawn(angle: number, options: FollowerSpawnOptions = {}): Follower {
@@ -434,8 +463,8 @@ export class FollowerSystem {
             follower.stateTime = 0;
           }
         } else {
-          follower.energy = Math.max(0, follower.energy - dt * 0.75);
-          if (follower.energy <= 4) {
+          follower.energy = Math.max(0, follower.energy - dt * WORK_ENERGY_DRAIN);
+          if (follower.energy <= 4 && follower.stateTime >= MIN_WORK_STAY) {
             this.enterIdle(follower, 0.15);
           }
         }

@@ -22,8 +22,8 @@ import {
   SUN_REWARD_FAITH,
   SUN_REWARD_MANA,
 } from '../powers/rewards';
-import { angleDistanceTiles, tileCenterAngle, tileIndexAtAngle } from '../world/arc';
-import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
+import { TILE_ANGLE, angleDistanceTiles, tileCenterAngle, tileIndexAtAngle } from '../world/arc';
+import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TERRAIN_INFO, TerrainType } from '../world/terrain';
 
 const view: SimViewport = {
   width: 1200,
@@ -408,6 +408,105 @@ describe('simulation: followers and buildings economy', () => {
     const restDrop = sim.followers.dropFollower(rester.id, tileCenterAngle(1));
     expect(restDrop.assignment).toBe('rest');
     expect(rester.state).toBe(FollowerState.Rest);
+  });
+
+  it('moves buildings to valid tiles, rejects blocked targets and retargets assigned workers', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(200);
+    const farm = sim.buildings.place('farm', 79).building;
+    if (!farm) {
+      throw new Error('missing farm');
+    }
+    const oldTile = sim.world.getTile(79);
+    expect(oldTile.buildingId).toBe(farm.id);
+
+    const worker = sim.state.followers[0];
+    if (!worker) {
+      throw new Error('missing follower');
+    }
+    sim.followers.beginDrag(worker.id);
+    expect(sim.followers.dropFollower(worker.id, tileCenterAngle(79)).assignment).toBe('work');
+    advance(sim, 8);
+    expect(worker.arrived).toBe(true);
+    expect(worker.state).toBe(FollowerState.Work);
+
+    const candidates = sim.state.tiles.filter(
+      (tile) =>
+        tile.index !== 79 &&
+        tile.buildingId === null &&
+        TERRAIN_INFO[tile.terrain].buildable &&
+        tile.fire <= 0 &&
+        !sim.state.followers.some((follower) => tileIndexAtAngle(follower.angle) === tile.index),
+    );
+    candidates.sort(
+      (a, b) =>
+        angleDistanceTiles(tileCenterAngle(a.index), tileCenterAngle(79)) -
+        angleDistanceTiles(tileCenterAngle(b.index), tileCenterAngle(79)),
+    );
+    const target = candidates[0];
+    expect(target).toBeDefined();
+    if (!target) {
+      return;
+    }
+
+    expect(sim.buildings.canMove(farm.id, 0).ok).toBe(false);
+    const water = sim.state.tiles.find((tile) => tile.terrain === TerrainType.Water);
+    if (water) {
+      expect(sim.buildings.canMove(farm.id, water.index).ok).toBe(false);
+    }
+
+    const moved = sim.buildings.move(farm.id, target.index);
+    expect(moved.ok).toBe(true);
+    expect(farm.tileIndex).toBe(target.index);
+    expect(oldTile.buildingId).toBeNull();
+    expect(sim.world.getTile(target.index).buildingId).toBe(farm.id);
+    expect(worker.arrived).toBe(false);
+    expect(worker.targetAngle).toBeNull();
+    expect(sim.buildings.move(farm.id, target.index)).toMatchObject({ ok: true });
+
+    advance(sim, 12);
+    expect(worker.arrived).toBe(true);
+    expect(worker.state).toBe(FollowerState.Work);
+    expect(
+      angleDistanceTiles(worker.angle, tileCenterAngle(target.index)),
+    ).toBeLessThanOrEqual(1.0);
+  });
+
+  it('lets dragged workers stay longer and take over full workplace slots', () => {
+    const { sim } = createSim();
+    sim.resources.addFaith(200);
+    const farm = sim.buildings.place('farm', 79).building;
+    if (!farm) {
+      throw new Error('missing farm');
+    }
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing followers');
+    }
+
+    sim.followers.beginDrag(first.id);
+    expect(sim.followers.dropFollower(first.id, tileCenterAngle(79)).assignment).toBe('work');
+    sim.followers.beginDrag(second.id);
+    expect(sim.followers.dropFollower(second.id, tileCenterAngle(79)).assignment).toBe('work');
+    sim.followers.beginDrag(third.id);
+    const drop = sim.followers.dropFollower(third.id, tileCenterAngle(79) - TILE_ANGLE * 0.5);
+    expect(drop.assignment).toBe('work');
+    expect(drop.replacedName).toBeDefined();
+    const assigned = sim.state.followers.filter((follower) => follower.jobId === farm.id);
+    expect(assigned).toHaveLength(2);
+    expect(assigned.some((follower) => follower.id === third.id)).toBe(true);
+
+    third.energy = 6;
+    third.state = FollowerState.Work;
+    third.arrived = true;
+    third.stateTime = 0;
+    third.jobId = farm.id;
+    third.targetAngle = tileCenterAngle(79);
+    advance(sim, 15);
+    expect(third.state).toBe(FollowerState.Work);
+    expect(third.jobId).toBe(farm.id);
+    advance(sim, 5.2);
+    expect(third.state).not.toBe(FollowerState.Work);
   });
 
   it('spreads newcomers around the altar and keeps stationary followers from piling up', () => {

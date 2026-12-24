@@ -14,7 +14,7 @@ import {
   getUpgradeCost,
   levelValue,
 } from '../entities/buildings';
-import type { BuildingType } from '../entities/buildings';
+import type { Building, BuildingType } from '../entities/buildings';
 import {
   FollowerState,
   OUTFIT_COLORS,
@@ -42,7 +42,7 @@ import {
 import type { SaveCamera, SaveData } from '../storage/schema';
 import { Hud } from '../ui/Hud';
 import type { DebugStats, HudActions, HudResources, InfoView, TrayCardState } from '../ui/Hud';
-import { tileCenterAngle, tileIndexAtAngle, wrapPositive } from '../world/arc';
+import { tileCenterAngle, tileIndexAtAngle, wrapAngle, wrapPositive } from '../world/arc';
 import { DEFAULT_WORLD_SEED, PLANT_LABELS, TERRAIN_INFO } from '../world/terrain';
 import type { TerrainAction } from '../world/terrain';
 
@@ -65,6 +65,25 @@ const TILE_STATUS_LABELS = {
   sunlit: '日照中',
 };
 
+interface FollowerDragState {
+  kind: 'follower';
+  followerId: number;
+  startX: number;
+  startY: number;
+  pointerType: string;
+  moved: boolean;
+}
+
+interface BuildingDragState {
+  kind: 'building';
+  buildingId: number;
+  startX: number;
+  startY: number;
+  pointerType: string;
+  moved: boolean;
+  tileIndex: number;
+}
+
 export class Game {
   private readonly view: PlanetViewController;
   private readonly renderer: GameRenderer;
@@ -82,13 +101,7 @@ export class Game {
   private hover: InfoSource | null = null;
   private hoverKey = '';
   private preview: ToolPreview | null = null;
-  private dragState: {
-    followerId: number;
-    startX: number;
-    startY: number;
-    pointerType: string;
-    moved: boolean;
-  } | null = null;
+  private dragState: FollowerDragState | BuildingDragState | null = null;
   private currentInfoSource: InfoSource | null = null;
   private debugVisible = false;
   private uiTimer = 0;
@@ -236,11 +249,26 @@ export class Game {
   };
 
   private renderState(): RenderState {
+    const drag = this.dragState;
+    let buildingDrag: RenderState['buildingDrag'] = null;
+    if (drag && drag.kind === 'building' && drag.moved) {
+      const building = this.simulation.buildings.getById(drag.buildingId);
+      if (building) {
+        const check = this.simulation.buildings.canMove(building.id, drag.tileIndex);
+        buildingDrag = {
+          buildingId: building.id,
+          tileIndex: drag.tileIndex,
+          valid: check.ok,
+          reason: check.reason,
+        };
+      }
+    }
     return {
       selection: this.selection,
       hover: this.hover,
       preview: this.preview,
       activeTool: this.activeTool,
+      buildingDrag,
     };
   }
 
@@ -710,19 +738,35 @@ export class Game {
     }
     const local = this.clientToLocal(clientX, clientY);
     const follower = this.followerAtLocal(local.x, local.y);
-    if (!follower) {
-      return false;
+    if (follower) {
+      this.dragState = {
+        kind: 'follower',
+        followerId: follower.id,
+        startX: local.x,
+        startY: local.y,
+        pointerType,
+        moved: false,
+      };
+      this.hoverKey = '';
+      this.hover = null;
+      return true;
     }
-    this.dragState = {
-      followerId: follower.id,
-      startX: local.x,
-      startY: local.y,
-      pointerType,
-      moved: false,
-    };
-    this.hoverKey = '';
-    this.hover = null;
-    return true;
+    const building = this.buildingAtLocal(local.x, local.y);
+    if (building) {
+      this.dragState = {
+        kind: 'building',
+        buildingId: building.id,
+        startX: local.x,
+        startY: local.y,
+        pointerType,
+        moved: false,
+        tileIndex: building.tileIndex,
+      };
+      this.hoverKey = '';
+      this.hover = null;
+      return true;
+    }
+    return false;
   };
 
   private handleGrabMove = (clientX: number, clientY: number): void => {
@@ -736,20 +780,43 @@ export class Game {
       if (Math.hypot(local.x - drag.startX, local.y - drag.startY) <= threshold) {
         return;
       }
-      drag.moved = true;
-      if (!this.simulation.followers.beginDrag(drag.followerId)) {
-        this.dragState = null;
-        return;
+      if (drag.kind === 'follower') {
+        drag.moved = true;
+        if (!this.simulation.followers.beginDrag(drag.followerId)) {
+          this.dragState = null;
+          return;
+        }
+        this.selection = { kind: 'follower', followerId: drag.followerId };
+        this.currentInfoSource = {
+          kind: 'follower',
+          followerId: drag.followerId,
+          mode: 'selected',
+        };
+        this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+        this.audio.play('select');
+        this.canvas.classList.add('is-grabbing-follower');
+      } else {
+        const building = this.simulation.buildings.getById(drag.buildingId);
+        if (!building) {
+          this.dragState = null;
+          return;
+        }
+        drag.moved = true;
+        this.selection = { kind: 'building', buildingId: building.id };
+        this.currentInfoSource = {
+          kind: 'building',
+          buildingId: building.id,
+          mode: 'selected',
+        };
+        this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+        this.audio.play('select');
+        this.canvas.classList.add('is-grabbing-building');
       }
-      this.selection = { kind: 'follower', followerId: drag.followerId };
-      this.currentInfoSource = {
-        kind: 'follower',
-        followerId: drag.followerId,
-        mode: 'selected',
-      };
-      this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
-      this.audio.play('select');
-      this.canvas.classList.add('is-grabbing-follower');
+    }
+
+    if (drag.kind === 'building') {
+      drag.tileIndex = tileIndexAtAngle(this.view.screenToAngle(local.x));
+      return;
     }
 
     const follower = this.simulation.state.followers.find(
@@ -768,8 +835,13 @@ export class Game {
   private handleGrabEnd = (clientX: number, clientY: number, cancelled: boolean): void => {
     const drag = this.dragState;
     this.dragState = null;
-    this.canvas.classList.remove('is-grabbing-follower');
+    this.canvas.classList.remove('is-grabbing-follower', 'is-grabbing-building');
     if (!drag) {
+      return;
+    }
+
+    if (drag.kind === 'building') {
+      this.finishBuildingDrag(drag, clientX, clientY, cancelled);
       return;
     }
 
@@ -798,7 +870,8 @@ export class Game {
     this.audio.play('ui');
     if (!cancelled) {
       if (result.assignment === 'work') {
-        this.hud.toast(`${result.followerName} 被指派到${result.buildingName}工作`, 'good');
+        const replaced = result.replacedName ? `（接替${result.replacedName}）` : '';
+        this.hud.toast(`${result.followerName} 被指派到${result.buildingName}工作${replaced}`, 'good');
       } else if (result.assignment === 'worship') {
         this.hud.toast(`${result.followerName} 前往神壇崇拜`, 'good');
       } else if (result.assignment === 'rest') {
@@ -816,6 +889,61 @@ export class Game {
     this.refreshHud(true);
   };
 
+  private finishBuildingDrag(
+    drag: BuildingDragState,
+    clientX: number,
+    clientY: number,
+    cancelled: boolean,
+  ): void {
+    const building = this.simulation.buildings.getById(drag.buildingId);
+    if (!building) {
+      return;
+    }
+
+    if (!drag.moved) {
+      this.selection = { kind: 'building', buildingId: building.id };
+      this.currentInfoSource = {
+        kind: 'building',
+        buildingId: building.id,
+        mode: 'selected',
+      };
+      this.hoverKey = '';
+      this.hover = null;
+      this.audio.play('select');
+      this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+      return;
+    }
+
+    if (!cancelled) {
+      const local = this.clientToLocal(clientX, clientY);
+      const targetTile = tileIndexAtAngle(this.view.screenToAngle(local.x));
+      if (targetTile !== building.tileIndex) {
+        const result = this.simulation.buildings.move(building.id, targetTile);
+        if (result.ok) {
+          this.hud.toast(
+            `已搬移${BUILDING_DEFS[building.type].name}到地塊 #${String(targetTile).padStart(2, '0')}`,
+            'good',
+          );
+        } else {
+          this.hud.toast(result.reason, 'warn');
+          this.audio.play('error');
+        }
+      }
+    }
+
+    this.selection = { kind: 'building', buildingId: building.id };
+    this.currentInfoSource = {
+      kind: 'building',
+      buildingId: building.id,
+      mode: 'selected',
+    };
+    this.hoverKey = '';
+    this.hover = null;
+    this.preview = null;
+    this.hud.setInfo(this.buildInfoView(this.currentInfoSource));
+    this.refreshHud(true);
+  }
+
   private followerAtLocal(localX: number, localY: number): Follower | null {
     const sim = this.simulation;
     const zoom = this.view.zoom;
@@ -827,6 +955,29 @@ export class Game {
       const radius = Math.max(20, 28 * zoom);
       if (Math.hypot(localX - t.x, localY - t.y) <= radius) {
         return follower;
+      }
+    }
+    return null;
+  }
+
+  private buildingAtLocal(localX: number, localY: number): Building | null {
+    const sim = this.simulation;
+    const zoom = this.view.zoom;
+    const sorted = [...sim.state.buildings].sort((a, b) => {
+      const alphaA = wrapAngle(tileCenterAngle(a.tileIndex) - this.view.angle);
+      const alphaB = wrapAngle(tileCenterAngle(b.tileIndex) - this.view.angle);
+      return alphaA - alphaB;
+    });
+    for (let index = sorted.length - 1; index >= 0; index -= 1) {
+      const building = sorted[index];
+      const def = BUILDING_DEFS[building.type];
+      const center = tileCenterAngle(building.tileIndex);
+      const altitude = sim.world.heightAtAngle(center) + def.hitHeight * 0.45;
+      const t = this.view.localTransform(center, altitude);
+      const halfWidth = Math.max(28, 46 * zoom);
+      const halfHeight = Math.max(24, def.hitHeight * 0.55 * zoom);
+      if (Math.abs(localX - t.x) <= halfWidth && Math.abs(localY - t.y) <= halfHeight) {
+        return building;
       }
     }
     return null;
@@ -879,24 +1030,14 @@ export class Game {
   }
 
   private hitTest(localX: number, localY: number): InfoSource | null {
-    const sim = this.simulation;
-    const zoom = this.view.zoom;
-
     const follower = this.followerAtLocal(localX, localY);
     if (follower) {
       return { kind: 'follower', followerId: follower.id, mode: 'hover' };
     }
 
-    for (const building of sim.state.buildings) {
-      const def = BUILDING_DEFS[building.type];
-      const center = tileCenterAngle(building.tileIndex);
-      const altitude = sim.world.heightAtAngle(center) + def.hitHeight * 0.45;
-      const t = this.view.localTransform(center, altitude);
-      const halfWidth = Math.max(28, 46 * zoom);
-      const halfHeight = Math.max(24, def.hitHeight * 0.55 * zoom);
-      if (Math.abs(localX - t.x) <= halfWidth && Math.abs(localY - t.y) <= halfHeight) {
-        return { kind: 'building', buildingId: building.id, mode: 'hover' };
-      }
+    const building = this.buildingAtLocal(localX, localY);
+    if (building) {
+      return { kind: 'building', buildingId: building.id, mode: 'hover' };
     }
 
     const angle = this.view.screenToAngle(localX);
@@ -1255,7 +1396,7 @@ export class Game {
 
   private resetInteractionState(): void {
     this.dragState = null;
-    this.canvas.classList.remove('is-grabbing-follower');
+    this.canvas.classList.remove('is-grabbing-follower', 'is-grabbing-building');
     this.activeTool = { kind: 'move' };
     this.trayOpen = false;
     this.selection = null;

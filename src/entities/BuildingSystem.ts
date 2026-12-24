@@ -176,6 +176,91 @@ export class BuildingSystem {
     return { ok: true, reason: '', building };
   }
 
+  canMove(buildingId: number, tileIndex: number): { ok: boolean; reason: string } {
+    const building = this.getById(buildingId);
+    if (!building) {
+      return { ok: false, reason: '找不到建築' };
+    }
+    if (building.tileIndex === tileIndex) {
+      return { ok: true, reason: '' };
+    }
+    const def = BUILDING_DEFS[building.type];
+    const tile = this.ctx.world.getTile(tileIndex);
+    if (!TERRAIN_INFO[tile.terrain].buildable) {
+      return { ok: false, reason: '這裡無法建造' };
+    }
+    if (tile.buildingId !== null) {
+      return { ok: false, reason: '這塊地已被佔用' };
+    }
+    if (tile.fire > 0) {
+      return { ok: false, reason: '火勢未熄，先降下甘霖吧' };
+    }
+    if (def.requiresWaterAdjacent && !this.ctx.world.hasWaterAdjacent(tileIndex)) {
+      return { ok: false, reason: '需要緊鄰水域（可先在旁邊造湖）' };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  move(buildingId: number, tileIndex: number): PlaceResult {
+    const building = this.getById(buildingId);
+    if (!building) {
+      return { ok: false, reason: '找不到建築' };
+    }
+    const check = this.canMove(buildingId, tileIndex);
+    if (!check.ok) {
+      return { ok: false, reason: check.reason };
+    }
+    if (building.tileIndex === tileIndex) {
+      return { ok: true, reason: '', building };
+    }
+    const def = BUILDING_DEFS[building.type];
+    const oldTile = this.ctx.world.getTile(building.tileIndex);
+    const newTile = this.ctx.world.getTile(tileIndex);
+    if (oldTile.buildingId === building.id) {
+      oldTile.buildingId = null;
+    }
+    building.tileIndex = tileIndex;
+    building.anim = 0;
+    newTile.buildingId = building.id;
+    newTile.plant = 'none';
+    newTile.plantGrowth = 0;
+    newTile.growth = 0;
+    newTile.fire = 0;
+
+    for (const follower of this.ctx.state.followers) {
+      if (follower.state === FollowerState.Work && follower.jobId === building.id) {
+        follower.arrived = false;
+        follower.targetAngle = null;
+        follower.pathDir = 0;
+      } else if (
+        follower.state === FollowerState.Worship &&
+        follower.worshipId === building.id
+      ) {
+        follower.arrived = false;
+        follower.targetAngle = null;
+        follower.pathDir = 0;
+      }
+    }
+
+    const center = tileCenterAngle(tileIndex);
+    const altitude = newTile.height + def.hitHeight * 0.7;
+    const point = this.ctx.view.surfacePoint(center, newTile.height + 14);
+    this.ctx.particles.addRing(point.x, point.y, '#cfe9ff', 40 * this.ctx.view.zoom + 10, 3.5, 0.6);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 12,
+      colors: ['#e8f6ff', '#bfe8ff', '#fff1c2', '#ffe08a'],
+      speed: [35, 110],
+      size: [3, 6],
+      life: [0.4, 0.8],
+      gravity: 70,
+      kind: 'star',
+    });
+    this.ctx.addFloatingText(`${def.name}搬到新位置`, center, altitude + 14, '#e8f6ff', 17);
+    this.ctx.emit({ type: 'sound', name: 'build' });
+    this.ctx.emit({ type: 'building-changed' });
+    return { ok: true, reason: '', building };
+  }
+
   upgrade(buildingId: number): PlaceResult {
     const building = this.getById(buildingId);
     if (!building) {
