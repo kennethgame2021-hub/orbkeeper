@@ -1,7 +1,7 @@
 import { BUILDING_DEFS, getAltar, getPopulationCap, levelValue } from '../entities/buildings';
 import { BuildingSystem } from '../entities/BuildingSystem';
 import { FollowerSystem } from '../entities/FollowerSystem';
-import { FollowerState, firstWishCooldown } from '../entities/followers';
+import { firstWishCooldown, isFollowerBasking } from '../entities/followers';
 import type { Follower } from '../entities/followers';
 import { ParticleSystem } from '../powers/ParticleSystem';
 import { PowerSystem } from '../powers/PowerSystem';
@@ -83,9 +83,12 @@ export class Simulation implements SimulationContext {
   update(dt: number): void {
     const state = this.state;
     const altar = getAltar(state.buildings);
-    let worshipManaBonus = 0;
+    let buildingManaBonus = 0;
     for (const building of state.buildings) {
       const def = BUILDING_DEFS[building.type];
+      if (def.manaRegenPerSec) {
+        buildingManaBonus += levelValue(def.manaRegenPerSec, building.level, 0.3);
+      }
       if (!def.worshipSlots) {
         continue;
       }
@@ -95,12 +98,12 @@ export class Simulation implements SimulationContext {
       }
       const faithRate = levelValue(def.faithPerWorshipper, building.level, 0.02);
       this.resources.addFaith(faithRate * worshipers * dt);
-      worshipManaBonus +=
+      buildingManaBonus +=
         levelValue(def.manaPerWorshipper, building.level, 0.06) * worshipers;
     }
 
     this.resources.update(dt, {
-      worshipManaBonus,
+      buildingManaBonus,
       sunEffects: this.powers.countActive('sunlight'),
     });
 
@@ -267,11 +270,7 @@ export class Simulation implements SimulationContext {
     const activeIds = new Set<number>();
     for (const follower of this.state.followers) {
       follower.sunRewardCooldown = Math.max(0, follower.sunRewardCooldown - dt);
-      const basking =
-        follower.sunJoy > 0.05 &&
-        follower.arrived &&
-        (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
-      if (!basking || follower.sunRewardCooldown > 0) {
+      if (!isFollowerBasking(follower) || follower.sunRewardCooldown > 0) {
         continue;
       }
       activeIds.add(follower.id);

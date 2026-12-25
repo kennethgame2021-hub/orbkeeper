@@ -6,7 +6,7 @@ import {
   isWorshipBuilding,
   levelValue,
 } from './buildings';
-import type { Building } from './buildings';
+import type { Building, BuildingType } from './buildings';
 import {
   FOLLOWER_NAMES,
   FollowerState,
@@ -14,6 +14,7 @@ import {
   WISH_COOLDOWN_MIN,
   WISH_REWARD,
   createFollower,
+  isFollowerBasking,
 } from './followers';
 import type { Follower, FollowerSpawnOptions, WishType } from './followers';
 import { normalizeLookPatch } from './appearance';
@@ -45,6 +46,9 @@ const SEPARATION_INTERVAL = 0.4;
 const COZY_CHANCE = 0.35;
 const COZY_SPREAD_TILES = 0.9;
 const COZY_INNER_SPREAD_TILES = 0.55;
+const PLAY_CHANCE = 0.6;
+const PLAY_SPREAD_TILES = 0.85;
+const PLAY_INNER_SPREAD_TILES = 0.45;
 const FOUNTAIN_SPREAD_TILES = 0.75;
 const WORK_ENERGY_DRAIN = 0.34;
 const MIN_WORK_STAY = 20;
@@ -66,6 +70,7 @@ export interface RenameResult {
 export class FollowerSystem {
   private delightCooldown = 0;
   private separationTimer = 0;
+  private readonly humTimers = new Map<number, number>();
 
   constructor(private readonly ctx: SimulationContext) {}
 
@@ -77,10 +82,45 @@ export class FollowerSystem {
       }
       this.updateFollower(follower, dt);
     }
+    this.updateBaskHums(dt);
     this.separationTimer += dt;
     if (this.separationTimer >= SEPARATION_INTERVAL) {
       this.separationTimer = 0;
       this.separateStationaryFollowers();
+    }
+  }
+
+  releaseFromBuilding(
+    buildingId: number,
+    buildingType: BuildingType,
+    centerAngle: number,
+    radiusTiles = 2.2,
+  ): void {
+    for (const follower of this.ctx.state.followers) {
+      if (follower.jobId === buildingId || follower.worshipId === buildingId) {
+        follower.jobId = null;
+        follower.worshipId = null;
+        if (
+          follower.state === FollowerState.Work ||
+          follower.state === FollowerState.Worship
+        ) {
+          this.enterIdle(follower, 0.5 + this.ctx.random() * 0.6);
+        }
+        continue;
+      }
+      const near =
+        angleDistanceTiles(centerAngle, follower.targetAngle ?? follower.angle) <= radiusTiles;
+      if (!near) {
+        continue;
+      }
+      const affected =
+        (buildingType === 'playground' && follower.state === FollowerState.Play) ||
+        (buildingType === 'campfire' &&
+          (follower.state === FollowerState.Cozy || follower.state === FollowerState.Rest)) ||
+        (isRestSite(buildingType) && follower.state === FollowerState.Rest);
+      if (affected) {
+        this.enterIdle(follower, 0.5 + this.ctx.random() * 0.6);
+      }
     }
   }
 
@@ -346,7 +386,7 @@ export class FollowerSystem {
         follower.sunJoy = Math.max(follower.sunJoy, 3.0);
         if (!wasBasking && this.delightCooldown <= 0) {
           this.delightCooldown = 0.75;
-          this.ctx.emit({ type: 'sound', name: 'bask' });
+          this.emitBaskHum(follower);
           const point = this.ctx.view.surfacePoint(
             follower.angle,
             this.ctx.world.heightAtAngle(follower.angle) + 48,
@@ -380,6 +420,38 @@ export class FollowerSystem {
     }
 
     return fulfilledCount;
+  }
+
+  private updateBaskHums(dt: number): void {
+    const active = new Set<number>();
+    for (const follower of this.ctx.state.followers) {
+      if (!isFollowerBasking(follower)) {
+        continue;
+      }
+      active.add(follower.id);
+      const current = this.humTimers.get(follower.id);
+      let timer = current === undefined ? 0.18 + this.ctx.random() * 0.35 : current - dt;
+      if (timer <= 0) {
+        if (this.delightCooldown <= 0) {
+          this.delightCooldown = 0.9;
+          this.emitBaskHum(follower);
+          timer = 1.35 + this.ctx.random() * 0.9;
+        } else {
+          timer = 0.12;
+        }
+      }
+      this.humTimers.set(follower.id, timer);
+    }
+    for (const id of [...this.humTimers.keys()]) {
+      if (!active.has(id)) {
+        this.humTimers.delete(id);
+      }
+    }
+  }
+
+  private emitBaskHum(follower: Follower): void {
+    const variant = (follower.seed * 10 + follower.id * 0.7548776662) % 1;
+    this.ctx.emit({ type: 'sound', name: 'bask', variant });
   }
 
   reactToLightning(centerAngle: number, radiusTiles: number): number {
@@ -418,7 +490,8 @@ export class FollowerSystem {
     if (follower.wish === null) {
       if (follower.wishCooldown > 0) {
         const campfire = this.ctx.buildings.getCampfireEffectAt(follower.angle);
-        const wishRate = 1 + (campfire?.wishBoost ?? 0);
+        const playground = this.ctx.buildings.getPlaygroundEffectAt(follower.angle);
+        const wishRate = 1 + Math.max(campfire?.wishBoost ?? 0, playground?.wishBoost ?? 0);
         follower.wishCooldown = Math.max(0, follower.wishCooldown - dt * wishRate);
       }
       if (follower.wishCooldown <= 0 && follower.state !== FollowerState.Flee) {
@@ -556,6 +629,30 @@ export class FollowerSystem {
         }
         break;
       }
+      case FollowerState.Play: {
+        follower.stateTimer -= dt;
+        const center = this.nearestPlaygroundCenter(follower.angle);
+        if (center === null) {
+          this.enterIdle(follower, 0.4);
+          break;
+        }
+        if (!follower.arrived && follower.targetAngle !== null) {
+          if (this.moveToward(follower, follower.targetAngle, follower.speed * 1.35, dt)) {
+            follower.arrived = true;
+            follower.stateTime = 0;
+            follower.facing = shortestAngleDelta(follower.angle, center) >= 0 ? 1 : -1;
+          }
+        } else {
+          follower.arrived = true;
+          follower.facing = shortestAngleDelta(follower.angle, center) >= 0 ? 1 : -1;
+          const effect = this.ctx.buildings.getPlaygroundEffectAt(follower.angle);
+          follower.energy = Math.min(100, follower.energy + dt * (effect?.energyPerSec ?? 1.2));
+        }
+        if (follower.stateTimer <= 0) {
+          this.enterIdle(follower, 0.35 + this.ctx.random() * 0.55);
+        }
+        break;
+      }
       default:
         break;
     }
@@ -590,6 +687,9 @@ export class FollowerSystem {
     }
 
     if (this.tryStartWorship(follower)) {
+      return;
+    }
+    if (this.tryStartPlay(follower)) {
       return;
     }
     if (this.tryStartCozy(follower)) {
@@ -686,6 +786,83 @@ export class FollowerSystem {
       return true;
     }
     return false;
+  }
+
+  private tryStartPlay(follower: Follower): boolean {
+    const playgrounds = this.ctx.state.buildings
+      .filter((building) => building.type === 'playground')
+      .sort(
+        (a, b) =>
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(a.tileIndex))) -
+          Math.abs(shortestAngleDelta(follower.angle, tileCenterAngle(b.tileIndex))),
+      );
+    if (playgrounds.length === 0) {
+      return false;
+    }
+    if (this.ctx.random() >= PLAY_CHANCE) {
+      return false;
+    }
+    for (const playground of playgrounds) {
+      const def = BUILDING_DEFS.playground;
+      const slots = levelValue(def.playSlots, playground.level, 2);
+      const center = tileCenterAngle(playground.tileIndex);
+      const players = this.ctx.state.followers.filter(
+        (other) =>
+          other.id !== follower.id &&
+          other.state === FollowerState.Play &&
+          angleDistanceTiles(other.targetAngle ?? other.angle, center) <= 1.76,
+      ).length;
+      if (players >= slots) {
+        continue;
+      }
+      const spot = this.pickOpenAngle(
+        center,
+        [
+          ...this.slotOffsets(slots, PLAY_SPREAD_TILES),
+          ...this.slotOffsets(Math.max(2, Math.min(4, slots)), PLAY_INNER_SPREAD_TILES),
+        ],
+        follower.id,
+        0.5,
+      );
+      const direction = pickPathDirection(follower.angle, spot, (index) =>
+        this.isBlocked(index),
+      );
+      if (direction === 0 && Math.abs(shortestAngleDelta(follower.angle, spot)) > 0.02) {
+        continue;
+      }
+      follower.state = FollowerState.Play;
+      follower.stateTimer = 5.5 + this.ctx.random() * 3.5;
+      follower.stateTime = 0;
+      follower.targetAngle = spot;
+      follower.pathDir = direction;
+      follower.arrived =
+        direction === 0 || Math.abs(shortestAngleDelta(follower.angle, spot)) < 0.02;
+      follower.jobId = null;
+      follower.worshipId = null;
+      if (follower.arrived) {
+        follower.angle = spot;
+        follower.facing = shortestAngleDelta(follower.angle, center) >= 0 ? 1 : -1;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private nearestPlaygroundCenter(angle: number): number | null {
+    let best: number | null = null;
+    let bestDistance = Infinity;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'playground') {
+        continue;
+      }
+      const center = tileCenterAngle(building.tileIndex);
+      const distance = Math.abs(shortestAngleDelta(angle, center));
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = center;
+      }
+    }
+    return best;
   }
 
   private nearestCampfireCenter(angle: number): number | null {
@@ -1006,6 +1183,7 @@ export class FollowerSystem {
       case FollowerState.Worship:
       case FollowerState.Cheer:
       case FollowerState.Cozy:
+      case FollowerState.Play:
         return true;
       default:
         return false;
@@ -1095,6 +1273,12 @@ export class FollowerSystem {
       const building = this.ctx.buildings.getById(follower.jobId);
       if (building) {
         return { angle: tileCenterAngle(building.tileIndex), maxOffsetTiles: 1.0 };
+      }
+    }
+    if (follower.state === FollowerState.Play) {
+      const center = this.nearestPlaygroundCenter(follower.angle);
+      if (center !== null) {
+        return { angle: center, maxOffsetTiles: 1.4 };
       }
     }
     return null;

@@ -47,7 +47,7 @@ export class AudioSynth {
     }
   }
 
-  play(name: SoundName): void {
+  play(name: SoundName, variant = 0): void {
     if (!this.context || !this.master || this.mutedState) {
       return;
     }
@@ -68,11 +68,14 @@ export class AudioSynth {
         this.tone(523.25, start + 0.08, 1.0, 'sine', 0.055);
         this.tone(659.25, start + 0.16, 0.95, 'sine', 0.05);
         break;
-      case 'bask':
-        this.tone(294, start, 0.3, 'sine', 0.075, 392);
-        this.tone(392, start + 0.26, 0.4, 'sine', 0.06, 330);
-        this.tone(587.33, start + 0.1, 0.55, 'triangle', 0.022);
+      case 'bask': {
+        const amount = Number.isFinite(variant) ? Math.min(1, Math.max(0, variant)) : 0;
+        const base = 252 + amount * 86;
+        this.humSyllable(start, base * 0.96, 0.26, 0.105);
+        this.humSyllable(start + 0.31, base * 1.02, 0.24, 0.1);
+        this.humSyllable(start + 0.6, base * 1.07, 0.6, 0.13);
         break;
+      }
       case 'reward':
         this.tone(783.99, start, 0.14, 'sine', 0.055, 1046.5);
         this.tone(1174.66, start + 0.1, 0.28, 'sine', 0.045);
@@ -177,6 +180,86 @@ export class AudioSynth {
     envelope.connect(this.master);
     oscillator.start(start);
     oscillator.stop(start + duration + 0.04);
+  }
+
+  private humSyllable(
+    start: number,
+    baseFrequency: number,
+    duration: number,
+    gain: number,
+  ): void {
+    if (!this.context || !this.master) {
+      return;
+    }
+    const context = this.context;
+    const end = start + duration;
+
+    const mix = context.createGain();
+    mix.gain.value = 0.7;
+
+    const saw = context.createOscillator();
+    saw.type = 'sawtooth';
+    const body = context.createOscillator();
+    body.type = 'triangle';
+    for (const oscillator of [saw, body]) {
+      oscillator.frequency.setValueAtTime(baseFrequency * 0.94, start);
+      oscillator.frequency.exponentialRampToValueAtTime(
+        baseFrequency * 1.17,
+        start + duration * 0.38,
+      );
+      oscillator.frequency.exponentialRampToValueAtTime(baseFrequency * 0.89, end);
+      oscillator.connect(mix);
+    }
+
+    const vibrato = context.createOscillator();
+    vibrato.type = 'sine';
+    vibrato.frequency.setValueAtTime(5.3, start);
+    const vibratoDepth = context.createGain();
+    vibratoDepth.gain.setValueAtTime(baseFrequency * 0.014, start);
+    vibrato.connect(vibratoDepth);
+    vibratoDepth.connect(saw.frequency);
+    vibratoDepth.connect(body.frequency);
+
+    const output = context.createGain();
+    output.connect(this.master);
+
+    const formants: Array<[number, number, number]> = [
+      [340, 4, 1],
+      [820, 6.5, 0.36],
+      [2380, 9, 0.09],
+    ];
+    for (const [frequency, quality, level] of formants) {
+      const filter = context.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(frequency, start);
+      filter.Q.setValueAtTime(quality, start);
+      const bandGain = context.createGain();
+      bandGain.gain.value = level;
+      mix.connect(filter);
+      filter.connect(bandGain);
+      bandGain.connect(output);
+    }
+
+    const warmth = context.createBiquadFilter();
+    warmth.type = 'lowpass';
+    warmth.frequency.setValueAtTime(460, start);
+    const warmthGain = context.createGain();
+    warmthGain.gain.value = 0.3;
+    mix.connect(warmth);
+    warmth.connect(warmthGain);
+    warmthGain.connect(output);
+
+    const attack = Math.min(0.085, duration * 0.28);
+    output.gain.setValueAtTime(0.0001, start);
+    output.gain.linearRampToValueAtTime(gain, start + attack);
+    output.gain.linearRampToValueAtTime(gain * 0.8, start + duration * 0.5);
+    output.gain.linearRampToValueAtTime(gain, start + duration * 0.68);
+    output.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    for (const oscillator of [saw, body, vibrato]) {
+      oscillator.start(start);
+      oscillator.stop(end + 0.08);
+    }
   }
 
   private noise(

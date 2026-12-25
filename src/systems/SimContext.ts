@@ -17,7 +17,7 @@ export interface SimViewport {
 }
 
 export type SimEvent =
-  | { type: 'sound'; name: SoundName }
+  | { type: 'sound'; name: SoundName; variant?: number }
   | { type: 'toast'; message: string; tone?: 'info' | 'good' | 'warn' }
   | { type: 'shake'; strength: number }
   | { type: 'unlock'; building: BuildingType }

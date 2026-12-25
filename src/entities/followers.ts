@@ -24,6 +24,7 @@ export enum FollowerState {
   Cheer = 'cheer',
   Rest = 'rest',
   Cozy = 'cozy',
+  Play = 'play',
 }
 
 export type WishType = 'rain' | 'sunlight' | 'bless';
@@ -116,6 +117,7 @@ export const STATE_LABELS: Record<FollowerState, string> = {
   [FollowerState.Cheer]: '歡呼',
   [FollowerState.Rest]: '休息',
   [FollowerState.Cozy]: '圍爐',
+  [FollowerState.Play]: '玩耍',
 };
 
 export const WISH_LABELS: Record<WishType, string> = {
@@ -182,6 +184,15 @@ export function createFollower(id: number, angle: number, options: FollowerSpawn
     seed: ((id * 97) % 1000) / 1000,
     spawnAnim: 0,
   };
+}
+
+export function isFollowerBasking(follower: Follower): boolean {
+  return (
+    !follower.held &&
+    follower.sunJoy > 0.05 &&
+    follower.arrived &&
+    (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle)
+  );
 }
 
 export function nearestWalkableAngle(

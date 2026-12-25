@@ -5,6 +5,8 @@ import {
   createBuilding,
   getAltar,
   getPopulationCap,
+  getRemoveRefund,
+  getTotalInvestedFaith,
   getUnlockStatus,
   getUpgradeCost,
   getUnlockedBuildableTypes,
@@ -28,6 +30,9 @@ describe('buildings: unlocks and upgrades', () => {
     expect(getUnlockStatus('house', state).unlocked).toBe(true);
     expect(getUnlockStatus('campfire', state).unlocked).toBe(true);
     expect(getUnlockStatus('fountain', state).unlocked).toBe(true);
+    expect(getUnlockStatus('playground', state).unlocked).toBe(true);
+    expect(getUnlockStatus('crystal', state).unlocked).toBe(true);
+    expect(getUnlockStatus('windmill', state).unlocked).toBe(true);
     expect(getUnlockStatus('orchard', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.2' });
     expect(getUnlockStatus('totem', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.2' });
     expect(getUnlockStatus('dock', state)).toEqual({ unlocked: false, reason: '需要神壇 Lv.3' });
@@ -88,6 +93,9 @@ describe('buildings: unlocks and upgrades', () => {
       'house',
       'campfire',
       'fountain',
+      'playground',
+      'crystal',
+      'windmill',
       'orchard',
       'totem',
       'dock',
@@ -123,6 +131,31 @@ describe('buildings: unlocks and upgrades', () => {
     ]) {
       expect(values).toHaveLength(5);
     }
+  });
+
+  it('defines playground, crystal and windmill with five-level curves and removal refunds', () => {
+    expect(BUILDING_DEFS.playground.cost).toBe(26);
+    expect(BUILDING_DEFS.playground.playSlots).toEqual([2, 3, 4, 5, 6]);
+    expect(BUILDING_DEFS.playground.playEnergy).toEqual([1.4, 1.8, 2.2, 2.6, 3.0]);
+    expect(BUILDING_DEFS.playground.wishBoost).toEqual([0.8, 1.1, 1.4, 1.7, 2.0]);
+    expect(BUILDING_DEFS.crystal.cost).toBe(22);
+    expect(BUILDING_DEFS.crystal.manaRegenPerSec).toEqual([0.3, 0.5, 0.7, 0.9, 1.15]);
+    expect(BUILDING_DEFS.windmill.cost).toBe(28);
+    expect(BUILDING_DEFS.windmill.intervalSec).toEqual([14, 13, 12, 11, 10]);
+    expect(BUILDING_DEFS.windmill.faithPerInterval).toEqual([1, 2, 2, 3, 4]);
+    for (const type of ['playground', 'crystal', 'windmill'] as const) {
+      const def = BUILDING_DEFS[type];
+      expect(def.maxLevel).toBe(5);
+      expect(def.upgradeCosts).toHaveLength(4);
+      expect(getUnlockStatus(type, worldWithAltar(1)).unlocked).toBe(true);
+    }
+
+    expect(getTotalInvestedFaith(BUILDING_DEFS.farm, 1)).toBe(18);
+    expect(getTotalInvestedFaith(BUILDING_DEFS.farm, 3)).toBe(18 + 26 + 50);
+    expect(getRemoveRefund(BUILDING_DEFS.farm, 1)).toBe(9);
+    expect(getRemoveRefund(BUILDING_DEFS.farm, 2)).toBe(22);
+    expect(getRemoveRefund(BUILDING_DEFS.playground, 1)).toBe(13);
+    expect(getRemoveRefund(BUILDING_DEFS.altar, 5)).toBe(187);
   });
 
   it('raises the population cap with houses', () => {

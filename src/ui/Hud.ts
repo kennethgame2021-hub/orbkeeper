@@ -58,6 +58,10 @@ export interface InfoView {
     maxed: boolean;
     blocked?: boolean;
   };
+  remove?: {
+    buildingId: number;
+    label: string;
+  };
   rename?: {
     followerId: number;
     name: string;
@@ -95,6 +99,7 @@ export interface HudActions {
   onMenuReset(): void;
   onMenuToggleDebug(): void;
   onUpgradeBuilding(buildingId: number): void;
+  onRemoveBuilding(buildingId: number): void;
   onRenameFollower(followerId: number, name: string): void;
   onCustomizeFollower(followerId: number, patch: FollowerLookPatch): void;
   onDebugFillMana(): void;
@@ -113,6 +118,9 @@ const TRAY_COPY: Record<BuildingType, string> = {
   fountain: '範圍補體力、休息加成、雨天加倍',
   totem: '額外崇拜位，小量信仰與回魔',
   dock: '需緊鄰水域，漁夫釣魚收成信仰',
+  playground: '信徒玩耍放鬆，回體力並加速願望',
+  crystal: '持續散發魔力，加快魔力回復',
+  windmill: '自動轉動，定時產出信仰',
 };
 
 function isPowerType(value: string | undefined): value is PowerType {
@@ -185,6 +193,7 @@ export class Hud {
   private readonly infoDesc: HTMLElement;
   private readonly infoStats: HTMLElement;
   private readonly upgradeButton: HTMLButtonElement;
+  private readonly removeButton: HTMLButtonElement;
   private readonly renameForm: HTMLFormElement;
   private readonly renameInput: HTMLInputElement;
   private readonly lookButton: HTMLButtonElement;
@@ -255,6 +264,7 @@ export class Hud {
     this.infoDesc = this.require('[data-info-desc]');
     this.infoStats = this.require('[data-info-stats]');
     this.upgradeButton = this.require<HTMLButtonElement>('[data-action="upgrade"]');
+    this.removeButton = this.require<HTMLButtonElement>('[data-action="remove"]');
     this.renameForm = this.require<HTMLFormElement>('[data-rename-form]');
     this.renameInput = this.require<HTMLInputElement>('[data-rename-input]');
     this.lookButton = this.require<HTMLButtonElement>('[data-action="customize"]');
@@ -348,6 +358,8 @@ export class Hud {
     this.infoContent.hidden = !hasInfo;
     if (!view) {
       this.upgradeButton.hidden = true;
+      this.removeButton.hidden = true;
+      delete this.removeButton.dataset.buildingId;
       this.hideFollowerEditor();
       return;
     }
@@ -379,6 +391,15 @@ export class Hud {
     } else {
       this.upgradeButton.hidden = true;
       delete this.upgradeButton.dataset.buildingId;
+    }
+
+    if (view.remove) {
+      this.removeButton.hidden = false;
+      this.removeButton.dataset.buildingId = String(view.remove.buildingId);
+      this.removeButton.innerHTML = `${ICONS.trash}<span>${view.remove.label}</span>`;
+    } else {
+      this.removeButton.hidden = true;
+      delete this.removeButton.dataset.buildingId;
     }
 
     if (view.rename) {
@@ -813,6 +834,7 @@ export class Hud {
           </form>
           <button type="button" class="look-btn" data-action="customize" hidden>${ICONS.look}<span>造型沙龍</span></button>
           <button type="button" class="upgrade-btn" data-action="upgrade" hidden></button>
+          <button type="button" class="remove-btn" data-action="remove" hidden></button>
         </div>
       </aside>
 
@@ -1178,6 +1200,13 @@ export class Hud {
           const id = Number(actionButton.dataset.buildingId);
           if (Number.isFinite(id)) {
             this.actions.onUpgradeBuilding(id);
+          }
+          break;
+        }
+        case 'remove': {
+          const id = Number(actionButton.dataset.buildingId);
+          if (Number.isFinite(id)) {
+            this.actions.onRemoveBuilding(id);
           }
           break;
         }

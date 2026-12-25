@@ -3,6 +3,7 @@ import {
   BUILDABLE_TYPES,
   createBuilding,
   getAltar,
+  getRemoveRefund,
   getUnlockedBuildableTypes,
   getUpgradeCost,
   levelValue,
@@ -33,6 +34,18 @@ export interface FountainEffect {
   restBoost: number;
   radius: number;
   raining: boolean;
+}
+
+export interface PlaygroundEffect {
+  wishBoost: number;
+  energyPerSec: number;
+  radius: number;
+}
+
+export interface RemoveResult {
+  ok: boolean;
+  reason: string;
+  refund: number;
 }
 
 export class BuildingSystem {
@@ -261,6 +274,62 @@ export class BuildingSystem {
     return { ok: true, reason: '', building };
   }
 
+  remove(buildingId: number): RemoveResult {
+    const building = this.getById(buildingId);
+    if (!building) {
+      return { ok: false, reason: '找不到建築', refund: 0 };
+    }
+    if (building.type === 'altar') {
+      return { ok: false, reason: '神壇是星核的中心，無法移除', refund: 0 };
+    }
+    const index = this.ctx.state.buildings.findIndex((item) => item.id === buildingId);
+    if (index < 0) {
+      return { ok: false, reason: '找不到建築', refund: 0 };
+    }
+    const def = BUILDING_DEFS[building.type];
+    const refund = getRemoveRefund(def, building.level);
+    const center = tileCenterAngle(building.tileIndex);
+    const tile = this.ctx.world.getTile(building.tileIndex);
+    this.ctx.state.buildings.splice(index, 1);
+    if (tile.buildingId === buildingId) {
+      tile.buildingId = null;
+    }
+    if (refund > 0) {
+      this.ctx.resources.addFaith(refund);
+    }
+    this.ctx.followers.releaseFromBuilding(buildingId, building.type, center, 2.2);
+
+    const altitude = tile.height + def.hitHeight * 0.75;
+    const point = this.ctx.view.surfacePoint(center, tile.height + def.hitHeight * 0.45);
+    this.ctx.particles.addRing(
+      point.x,
+      point.y,
+      'rgba(255, 227, 194, 0.85)',
+      34 * this.ctx.view.zoom + 8,
+      3,
+      0.55,
+    );
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 14,
+      colors: ['#f4e6cf', '#d9c7ac', '#fff1c2', '#e6b98a'],
+      speed: [30, 95],
+      size: [4, 9],
+      life: [0.4, 0.85],
+      gravity: 40,
+      kind: 'smoke',
+    });
+    this.ctx.addFloatingText(
+      refund > 0 ? `已移除${def.name} · 退還 ${refund} 信仰` : `已移除${def.name}`,
+      center,
+      altitude + 12,
+      '#ffe3c2',
+      17,
+    );
+    this.ctx.emit({ type: 'sound', name: 'reclaim' });
+    this.ctx.emit({ type: 'building-changed' });
+    return { ok: true, reason: '', refund };
+  }
+
   upgrade(buildingId: number): PlaceResult {
     const building = this.getById(buildingId);
     if (!building) {
@@ -323,6 +392,10 @@ export class BuildingSystem {
     for (const building of this.ctx.state.buildings) {
       building.anim = Math.min(1, building.anim + dt * 2.2);
       building.blessTimer = Math.max(0, building.blessTimer - dt);
+      if (building.type === 'windmill') {
+        this.updateWindmill(building, dt);
+        continue;
+      }
       const isDock = building.type === 'dock';
       if (building.type !== 'farm' && building.type !== 'orchard' && !isDock) {
         continue;
@@ -368,6 +441,34 @@ export class BuildingSystem {
         building.harvestTimer = 0;
       }
     }
+  }
+
+  private updateWindmill(building: Building, dt: number): void {
+    const def = BUILDING_DEFS.windmill;
+    const interval = Math.max(1, levelValue(def.intervalSec, building.level, 14));
+    building.crop = Math.min(1, building.crop + dt / interval);
+    if (building.crop < 1) {
+      return;
+    }
+    building.crop = 0;
+    building.anim = 0;
+    const yieldAmount = Math.max(1, Math.round(levelValue(def.faithPerInterval, building.level, 1)));
+    this.ctx.resources.addFaith(yieldAmount);
+    const center = tileCenterAngle(building.tileIndex);
+    const tile = this.ctx.world.getTile(building.tileIndex);
+    const altitude = tile.height + def.hitHeight + 12;
+    this.ctx.addFloatingText(`+${yieldAmount} 信仰`, center, altitude, '#f0a62e', 18);
+    const point = this.ctx.view.surfacePoint(center, tile.height + def.hitHeight * 0.7);
+    this.ctx.particles.burst(point.x, point.y, {
+      count: 10,
+      colors: ['#ffd76a', '#ffe9a6', '#fff4cf', '#bfe8ff'],
+      speed: [35, 105],
+      size: [3, 5.5],
+      life: [0.45, 0.85],
+      gravity: -30,
+      kind: 'star',
+    });
+    this.ctx.emit({ type: 'sound', name: 'harvest' });
   }
 
   isRainingAt(angle: number): boolean {
@@ -453,6 +554,45 @@ export class BuildingSystem {
       }
     }
     return best;
+  }
+
+  getPlaygroundEffectAt(angle: number): PlaygroundEffect | null {
+    let best: PlaygroundEffect | null = null;
+    for (const building of this.ctx.state.buildings) {
+      if (building.type !== 'playground') {
+        continue;
+      }
+      const def = BUILDING_DEFS.playground;
+      const radius = levelValue(def.auraRadius, building.level, 2.5);
+      if (angleDistanceTiles(angle, tileCenterAngle(building.tileIndex)) > radius) {
+        continue;
+      }
+      const wishBoost = levelValue(def.wishBoost, building.level, 0.8);
+      const energyPerSec = levelValue(def.playEnergy, building.level, 1.4);
+      if (!best || wishBoost > best.wishBoost) {
+        best = { wishBoost, energyPerSec, radius };
+      }
+    }
+    return best;
+  }
+
+  countPlaygroundVisitors(buildingId: number): number {
+    const building = this.getById(buildingId);
+    if (!building || building.type !== 'playground') {
+      return 0;
+    }
+    const center = tileCenterAngle(building.tileIndex);
+    let count = 0;
+    for (const follower of this.ctx.state.followers) {
+      if (follower.state !== FollowerState.Play) {
+        continue;
+      }
+      const spot = follower.targetAngle ?? follower.angle;
+      if (angleDistanceTiles(spot, center) <= 1.8) {
+        count += 1;
+      }
+    }
+    return count;
   }
 
   countCampfireVisitors(buildingId: number): number {

@@ -12,6 +12,7 @@ import {
   BUILDABLE_TYPES,
   BUILDING_DEFS,
   getPopulationCap,
+  getRemoveRefund,
   getUnlockStatus,
   getUpgradeCost,
   levelValue,
@@ -58,6 +59,9 @@ const BUILDING_SWATCHES: Record<BuildingType, string> = {
   fountain: 'linear-gradient(140deg, #bfe8ff, #3f95db)',
   totem: 'linear-gradient(140deg, #d9a86c, #8a5a3a)',
   dock: 'linear-gradient(140deg, #d9c39a, #4f8fd9)',
+  playground: 'linear-gradient(140deg, #ffe08a, #f08a6c)',
+  crystal: 'linear-gradient(140deg, #d6c2ff, #7a5fe0)',
+  windmill: 'linear-gradient(140deg, #fff2c9, #d98b4a)',
 };
 
 const TILE_STATUS_LABELS = {
@@ -136,6 +140,7 @@ export class Game {
       this.setDebugVisible(!this.debugVisible);
     },
     onUpgradeBuilding: (buildingId) => this.upgradeBuilding(buildingId),
+    onRemoveBuilding: (buildingId) => this.removeBuilding(buildingId),
     onRenameFollower: (followerId, name) => this.renameFollower(followerId, name),
     onCustomizeFollower: (followerId, patch) => this.customizeFollower(followerId, patch),
     onDebugFillMana: () => {
@@ -313,7 +318,7 @@ export class Game {
   private handleSimEvent = (event: SimEvent): void => {
     switch (event.type) {
       case 'sound':
-        this.audio?.play(event.name);
+        this.audio?.play(event.name, event.variant);
         this.refreshHud(true);
         break;
       case 'toast':
@@ -745,6 +750,11 @@ export class Game {
   private handleGrabStart = (clientX: number, clientY: number, pointerType: string): boolean => {
     if (this.activeTool.kind !== 'move' || this.trayOpen) {
       return false;
+    }
+    if (this.tryCollectRewardAt(clientX, clientY)) {
+      this.hoverKey = '';
+      this.hover = null;
+      return true;
     }
     const local = this.clientToLocal(clientX, clientY);
     const follower = this.followerAtLocal(local.x, local.y);
@@ -1204,6 +1214,35 @@ export class Game {
           ['休息加成', `×${restBoost.toFixed(2)}`],
           ['天氣', raining ? '降雨加成中' : '晴朗'],
         ];
+      } else if (building.type === 'playground') {
+        const radius = levelValue(def.auraRadius, building.level, 2.5);
+        const wishBoost = Math.round(levelValue(def.wishBoost, building.level, 0.8) * 100);
+        const energy = levelValue(def.playEnergy, building.level, 1.4);
+        const slots = levelValue(def.playSlots, building.level, 2);
+        const players = sim.buildings.countPlaygroundVisitors(building.id);
+        stats = [
+          ['半徑', `${radius.toFixed(1)} 格`],
+          ['願望加速', `+${wishBoost}%`],
+          ['體力回復', `+${energy.toFixed(1)} / 秒`],
+          ['玩耍人數', `${players} / ${slots}`],
+        ];
+      } else if (building.type === 'crystal') {
+        const manaRate = levelValue(def.manaRegenPerSec, building.level, 0.3);
+        stats = [
+          ['魔力回復', `+${manaRate.toFixed(2)} / 秒`],
+          ['等級', `Lv.${building.level} / ${def.maxLevel}`],
+          ['類型', '魔力增幅'],
+          ['狀態', '閃耀中'],
+        ];
+      } else if (building.type === 'windmill') {
+        const interval = levelValue(def.intervalSec, building.level, 14);
+        const yieldAmount = Math.round(levelValue(def.faithPerInterval, building.level, 1));
+        stats = [
+          ['信仰進度', `${Math.round(building.crop * 100)}%`],
+          ['產出間隔', `${interval} 秒`],
+          ['每次產出', `+${yieldAmount} 信仰`],
+          ['平均產出', `+${(yieldAmount / interval).toFixed(2)} / 秒`],
+        ];
       } else {
         const radius = levelValue(def.auraRadius, building.level, 2.5);
         const wishBoost = Math.round(levelValue(def.wishBoost, building.level, 0.5) * 100);
@@ -1242,6 +1281,13 @@ export class Game {
                 ? `需要神壇 Lv.${building.level + 1}`
                 : `升級至 Lv.${building.level + 1}（${upgradeCost} 信仰）`,
         },
+        remove:
+          source.mode === 'selected' && building.type !== 'altar'
+            ? {
+                buildingId: building.id,
+                label: `移除（退還 ${getRemoveRefund(def, building.level)} 信仰）`,
+              }
+            : undefined,
       };
     }
 
@@ -1279,6 +1325,8 @@ export class Game {
       description = '正在崇拜，持續產生信仰並加快魔力回復。';
     } else if (follower.state === FollowerState.Cozy) {
       description = '正在營火旁圍爐取暖，暖呼呼地放鬆，願望冷卻加快。';
+    } else if (follower.state === FollowerState.Play) {
+      description = '在遊樂場開心地溜滑梯、盪鞦韆，體力快速恢復，願望冷卻也加快了！';
     } else if (follower.state === FollowerState.Rest) {
       description = '正在休息恢復體力；在噴泉旁休息更有效率，下雨時效果加倍。';
     }
@@ -1320,6 +1368,34 @@ export class Game {
       this.audio.play('error');
     }
     this.refreshHud(true);
+  }
+
+  private removeBuilding(buildingId: number): void {
+    const result = this.simulation.buildings.remove(buildingId);
+    if (!result.ok) {
+      this.hud.toast(result.reason, 'warn');
+      this.audio.play('error');
+      return;
+    }
+    this.hud.toast(
+      result.refund > 0 ? `建築已移除，退還 ${result.refund} 信仰` : '建築已移除',
+      'good',
+    );
+    if (this.selection?.kind === 'building' && this.selection.buildingId === buildingId) {
+      this.selection = null;
+    }
+    if (
+      this.currentInfoSource?.kind === 'building' &&
+      this.currentInfoSource.buildingId === buildingId
+    ) {
+      this.currentInfoSource = null;
+    }
+    if (this.hover?.kind === 'building' && this.hover.buildingId === buildingId) {
+      this.hover = null;
+    }
+    this.hoverKey = '';
+    this.refreshHud(true);
+    this.saveNow(false);
   }
 
   private renameFollower(followerId: number, name: string): void {

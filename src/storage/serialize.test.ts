@@ -133,7 +133,19 @@ describe('save serialization', () => {
     const fountain = createBuilding(11, 'fountain', 4);
     const dock = createBuilding(12, 'dock', 5);
     const campfire = createBuilding(13, 'campfire', 6);
-    for (const building of [totem, fountain, dock, campfire]) {
+    const playground = createBuilding(14, 'playground', 7);
+    const crystal = createBuilding(15, 'crystal', 8);
+    const windmill = createBuilding(16, 'windmill', 9);
+    windmill.crop = 0.5;
+    for (const building of [
+      totem,
+      fountain,
+      dock,
+      campfire,
+      playground,
+      crystal,
+      windmill,
+    ]) {
       state.buildings.push(building);
       state.tiles[building.tileIndex].buildingId = building.id;
     }
@@ -145,7 +157,19 @@ describe('save serialization', () => {
     const save = createSaveData(state, { angle: 0, zoomFactor: 1 });
     const parsed = parseSaveData(JSON.parse(JSON.stringify(save)));
     expect(parsed.buildings.map((building) => building.type)).toEqual(
-      expect.arrayContaining(['totem', 'fountain', 'dock', 'campfire']),
+      expect.arrayContaining([
+        'totem',
+        'fountain',
+        'dock',
+        'campfire',
+        'playground',
+        'crystal',
+        'windmill',
+      ]),
+    );
+    expect(parsed.buildings.find((building) => building.id === windmill.id)?.crop).toBeCloseTo(
+      0.5,
+      5,
     );
     expect(parsed.followers[0].state).toBe(FollowerState.Worship);
     expect(parsed.followers[0].worshipId).toBe(totem.id);

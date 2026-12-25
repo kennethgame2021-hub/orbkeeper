@@ -127,6 +127,22 @@ describe('simulation: resources, wishes and powers', () => {
     expect(sim.collectReward(reward.id)).toBeNull();
   });
 
+  it('keeps humming contentedly with varied voices while followers bask', () => {
+    const { sim, events } = createSim();
+    sim.powers.cast('sunlight', tileCenterAngle(0));
+    advance(sim, 6);
+    const hums = events.filter(
+      (event): event is Extract<SimEvent, { type: 'sound' }> =>
+        event.type === 'sound' && event.name === 'bask',
+    );
+    expect(hums.length).toBeGreaterThanOrEqual(2);
+    for (const hum of hums) {
+      expect(hum.variant).toBeGreaterThanOrEqual(0);
+      expect(hum.variant).toBeLessThan(1);
+    }
+    expect(new Set(hums.map((hum) => hum.variant)).size).toBeGreaterThan(1);
+  });
+
   it('expires uncollected sun rewards after their lifetime', () => {
     const { sim } = createSim();
     sim.powers.cast('sunlight', tileCenterAngle(0));
@@ -173,14 +189,14 @@ describe('simulation: resources, wishes and powers', () => {
     expect(events.some((event) => event.type === 'sound' && event.name === 'error')).toBe(true);
   });
 
-  it('regenerates mana slowly over time and slightly faster with sunlight', () => {
+  it('regenerates mana at a comfortable pace and slightly faster with sunlight', () => {
     const { sim } = createSim();
     parkFollowers(sim);
     sim.state.resources.mana = 10;
     advance(sim, 5);
     const baseGain = sim.state.resources.mana - 10;
     expect(baseGain).toBeCloseTo(BASE_MANA_REGEN * 5, 1);
-    expect(baseGain).toBeLessThan(2.2);
+    expect(baseGain).toBeGreaterThan(5);
 
     const { sim: sunny } = createSim();
     parkFollowers(sunny);
@@ -880,5 +896,157 @@ describe('simulation: totem, fountain, dock, campfire and level 5 progression', 
     expect(farm.level).toBe(5);
     expect(sim.buildings.upgrade(farm.id)).toEqual({ ok: false, reason: '已達最高等級' });
     expect(sim.buildings.upgrade(altar.id)).toEqual({ ok: false, reason: '已達最高等級' });
+  });
+});
+
+describe('simulation: playground, crystal, windmill and building removal', () => {
+  it('crystal adds passive mana regeneration that grows with upgrades', () => {
+    const { sim } = createSim();
+    parkFollowers(sim);
+    const placed = sim.buildings.place('crystal', 1);
+    expect(placed.ok).toBe(true);
+    const crystal = placed.building;
+    const altar = getAltar(sim.state.buildings);
+    if (!crystal || !altar) {
+      throw new Error('missing buildings');
+    }
+    sim.state.resources.mana = 10;
+    advance(sim, 5);
+    expect(sim.state.resources.mana - 10).toBeCloseTo((BASE_MANA_REGEN + 0.3) * 5, 1);
+
+    sim.resources.addFaith(100);
+    expect(sim.buildings.upgrade(altar.id).ok).toBe(true);
+    expect(sim.buildings.upgrade(crystal.id).ok).toBe(true);
+    sim.state.resources.mana = 10;
+    advance(sim, 5);
+    expect(sim.state.resources.mana - 10).toBeCloseTo((BASE_MANA_REGEN + 0.5) * 5, 1);
+  });
+
+  it('windmills passively produce faith without workers', () => {
+    const { sim, events } = createSim();
+    parkFollowers(sim);
+    const placed = sim.buildings.place('windmill', 1);
+    if (!placed.building) {
+      throw new Error('missing windmill');
+    }
+    const before = sim.state.resources.totalFaithEarned;
+    advance(sim, 14.5);
+    expect(sim.state.resources.totalFaithEarned - before).toBeCloseTo(1, 1);
+    expect(placed.building.crop).toBeGreaterThan(0);
+    expect(
+      events.some((event) => event.type === 'sound' && event.name === 'harvest'),
+    ).toBe(true);
+  });
+
+  it('playgrounds speed up wishes, invite idle followers to play and restore energy', () => {
+    const { sim } = createSim();
+    const placed = sim.buildings.place('playground', 1);
+    const altar = getAltar(sim.state.buildings);
+    if (!placed.building || !altar) {
+      throw new Error('missing buildings');
+    }
+    const playground = placed.building;
+    const [first, second, third] = sim.state.followers;
+    if (!first || !second || !third) {
+      throw new Error('missing followers');
+    }
+    parkFollowers(sim);
+    first.angle = tileCenterAngle(1);
+    first.wish = null;
+    first.wishCooldown = 100;
+    first.energy = 100;
+    second.angle = tileCenterAngle(7);
+    second.wish = null;
+    second.wishCooldown = 100;
+    second.energy = 100;
+    third.energy = 100;
+    advance(sim, 4);
+    expect(first.wishCooldown).toBeCloseTo(100 - 4 * 1.8, 1);
+    expect(second.wishCooldown).toBeCloseTo(100 - 4, 1);
+
+    second.state = FollowerState.Worship;
+    second.worshipId = altar.id;
+    second.arrived = true;
+    second.angle = tileCenterAngle(0) - 0.02;
+    third.state = FollowerState.Worship;
+    third.worshipId = altar.id;
+    third.arrived = true;
+    third.angle = tileCenterAngle(0) + 0.02;
+    first.state = FollowerState.Idle;
+    first.stateTimer = 0;
+    first.arrived = true;
+    first.targetAngle = null;
+    first.angle = tileCenterAngle(1);
+    first.energy = 80;
+    first.sunJoy = 0;
+    const randomSpy = vi.spyOn(sim, 'random').mockReturnValue(0.1);
+    advance(sim, 0.3);
+    randomSpy.mockRestore();
+    expect(first.state).toBe(FollowerState.Play);
+    expect(sim.buildings.countPlaygroundVisitors(playground.id)).toBeGreaterThanOrEqual(1);
+
+    first.energy = 20;
+    first.arrived = true;
+    first.targetAngle = first.angle;
+    first.stateTimer = 5;
+    advance(sim, 2);
+    expect(first.state).toBe(FollowerState.Play);
+    expect(first.energy).toBeCloseTo(20 + 1.4 * 2, 1);
+  });
+
+  it('removes buildings with a partial refund, clears tiles and releases followers', () => {
+    const { sim, events } = createSim();
+    sim.resources.addFaith(200);
+    const altar = getAltar(sim.state.buildings);
+    if (!altar) {
+      throw new Error('missing altar');
+    }
+    expect(sim.buildings.remove(altar.id).ok).toBe(false);
+    expect(sim.state.buildings.some((building) => building.id === altar.id)).toBe(true);
+
+    const farm = sim.buildings.place('farm', 2).building;
+    if (!farm) {
+      throw new Error('missing farm');
+    }
+    const worker = sim.state.followers[0];
+    if (!worker) {
+      throw new Error('missing follower');
+    }
+    sim.followers.beginDrag(worker.id);
+    expect(sim.followers.dropFollower(worker.id, tileCenterAngle(2)).assignment).toBe('work');
+    expect(worker.state).toBe(FollowerState.Work);
+
+    const faithBefore = sim.state.resources.faith;
+    const result = sim.buildings.remove(farm.id);
+    expect(result.ok).toBe(true);
+    expect(result.refund).toBe(Math.floor(BUILDING_DEFS.farm.cost * 0.5));
+    expect(sim.state.resources.faith).toBeCloseTo(faithBefore + result.refund, 6);
+    expect(sim.state.buildings.some((building) => building.id === farm.id)).toBe(false);
+    expect(sim.world.getTile(2).buildingId).toBeNull();
+    expect(worker.jobId).toBeNull();
+    expect(worker.state).toBe(FollowerState.Idle);
+    expect(sim.buildings.remove(farm.id).ok).toBe(false);
+    expect(
+      events.some((event) => event.type === 'sound' && event.name === 'reclaim'),
+    ).toBe(true);
+  });
+
+  it('removing a playground releases children and removing other buildings keeps neighbors', () => {
+    const { sim } = createSim();
+    const placed = sim.buildings.place('playground', 1);
+    if (!placed.building) {
+      throw new Error('missing playground');
+    }
+    const follower = sim.state.followers[0];
+    if (!follower) {
+      throw new Error('missing follower');
+    }
+    follower.state = FollowerState.Play;
+    follower.arrived = true;
+    follower.targetAngle = tileCenterAngle(1);
+    follower.angle = tileCenterAngle(1);
+    expect(sim.buildings.remove(placed.building.id).ok).toBe(true);
+    expect(follower.state).toBe(FollowerState.Idle);
+    expect(follower.targetAngle).toBeNull();
   });
 });

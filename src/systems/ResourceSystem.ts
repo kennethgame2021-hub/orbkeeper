@@ -1,11 +1,11 @@
 import { clamp } from '../core/math';
 import type { Resources } from './GameState';
 
-export const BASE_MANA_REGEN = 0.35;
-export const SUN_MANA_REGEN = 0.1;
+export const BASE_MANA_REGEN = 1.2;
+export const SUN_MANA_REGEN = 0.2;
 
 export interface ResourceTickInfo {
-  worshipManaBonus: number;
+  buildingManaBonus: number;
   sunEffects: number;
 }
 
@@ -13,7 +13,8 @@ export class ResourceSystem {
   constructor(private readonly resources: Resources) {}
 
   update(dt: number, info: ResourceTickInfo): void {
-    const regen = BASE_MANA_REGEN + info.sunEffects * SUN_MANA_REGEN + info.worshipManaBonus;
+    const regen =
+      BASE_MANA_REGEN + info.sunEffects * SUN_MANA_REGEN + info.buildingManaBonus;
     this.resources.mana = clamp(this.resources.mana + regen * dt, 0, this.resources.manaMax);
   }
 

@@ -9,7 +9,10 @@ export type BuildingType =
   | 'campfire'
   | 'fountain'
   | 'totem'
-  | 'dock';
+  | 'dock'
+  | 'playground'
+  | 'crystal'
+  | 'windmill';
 
 export interface Building {
   id: number;
@@ -56,6 +59,11 @@ export interface BuildingDef {
   cozySlots?: number[];
   rainRadiusMultiplier?: number;
   rainBoostMultiplier?: number;
+  manaRegenPerSec?: number[];
+  intervalSec?: number[];
+  faithPerInterval?: number[];
+  playSlots?: number[];
+  playEnergy?: number[];
   hitHeight: number;
 }
 
@@ -185,6 +193,43 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     growthRate: [0.022, 0.028, 0.034, 0.04, 0.046],
     hitHeight: 58,
   },
+  playground: {
+    type: 'playground',
+    name: '遊樂場',
+    description: '有溜滑梯、鞦韆和沙坑的歡樂天地。信徒空閒時會來跑跳玩耍，快速恢復體力並大幅加快願望冷卻。',
+    cost: 26,
+    buildable: true,
+    maxLevel: 5,
+    upgradeCosts: [24, 44, 74, 112],
+    auraRadius: [2.5, 3.5, 4.5, 5.5, 6.5],
+    wishBoost: [0.8, 1.1, 1.4, 1.7, 2.0],
+    playEnergy: [1.4, 1.8, 2.2, 2.6, 3.0],
+    playSlots: [2, 3, 4, 5, 6],
+    hitHeight: 108,
+  },
+  crystal: {
+    type: 'crystal',
+    name: '星能水晶',
+    description: '漂浮的星能水晶持續散發魔力，即使沒有信徒崇拜也會自然回復魔力；升級後光輝更強、回復更多。',
+    cost: 22,
+    buildable: true,
+    maxLevel: 5,
+    upgradeCosts: [22, 40, 68, 104],
+    manaRegenPerSec: [0.3, 0.5, 0.7, 0.9, 1.15],
+    hitHeight: 104,
+  },
+  windmill: {
+    type: 'windmill',
+    name: '風車',
+    description: '迎風轉動的可愛風車，每隔一段時間自動產生信仰，不需要信徒看管；升級後轉得更快、產出更多。',
+    cost: 28,
+    buildable: true,
+    maxLevel: 5,
+    upgradeCosts: [26, 48, 80, 120],
+    intervalSec: [14, 13, 12, 11, 10],
+    faithPerInterval: [1, 2, 2, 3, 4],
+    hitHeight: 132,
+  },
 };
 
 export const BUILDABLE_TYPES: BuildingType[] = [
@@ -192,11 +237,28 @@ export const BUILDABLE_TYPES: BuildingType[] = [
   'house',
   'campfire',
   'fountain',
+  'playground',
+  'crystal',
+  'windmill',
   'orchard',
   'totem',
   'dock',
   'watchtower',
 ];
+
+export const REMOVE_REFUND_RATE = 0.5;
+
+export function getTotalInvestedFaith(def: BuildingDef, level: number): number {
+  let total = def.cost;
+  for (let index = 0; index < level - 1 && index < def.upgradeCosts.length; index += 1) {
+    total += def.upgradeCosts[index] ?? 0;
+  }
+  return total;
+}
+
+export function getRemoveRefund(def: BuildingDef, level: number): number {
+  return Math.floor(getTotalInvestedFaith(def, level) * REMOVE_REFUND_RATE);
+}
 
 export function getBuildingDef(type: BuildingType): BuildingDef {
   return BUILDING_DEFS[type];

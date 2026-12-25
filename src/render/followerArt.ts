@@ -1,5 +1,5 @@
 import { TAU, clamp, clamp01 } from '../core/math';
-import { FollowerState, WISH_COLORS } from '../entities/followers';
+import { FollowerState, WISH_COLORS, isFollowerBasking } from '../entities/followers';
 import type { Follower } from '../entities/followers';
 import {
   ACCESSORIES,
@@ -348,16 +348,14 @@ export function drawFollowerBody(
 
   const state = follower.state;
   const held = follower.held;
-  const basking =
-    !held &&
-    follower.sunJoy > 0.05 &&
-    follower.arrived &&
-    (state === FollowerState.Cheer || state === FollowerState.Idle);
+  const basking = isFollowerBasking(follower);
   const cozy = !held && state === FollowerState.Cozy && follower.arrived;
+  const playing = !held && state === FollowerState.Play && follower.arrived;
   const moving = !held && !follower.arrived && follower.targetAngle !== null;
   const walkPhase = follower.stateTime * (state === FollowerState.Flee ? 16 : 9);
-  const hop =
-    state === FollowerState.Cheer && follower.arrived && !basking && !held
+  const hop = playing
+    ? Math.abs(Math.sin(follower.stateTime * 7.2 + follower.seed * 6)) * 7.5
+    : state === FollowerState.Cheer && follower.arrived && !basking && !held
       ? Math.abs(Math.sin(follower.stateTime * 9)) * 6.5
       : 0;
   const bob = held
@@ -366,11 +364,17 @@ export function drawFollowerBody(
       ? Math.sin(time * 1.8 + follower.seed * 6) * 1.0
       : cozy
         ? Math.sin(time * 1.8 + follower.seed * 6) * 0.8
-        : moving
-          ? Math.abs(Math.sin(walkPhase)) * 2.0
-          : Math.sin(time * 2 + follower.seed * 8) * 0.7;
+        : playing
+          ? 0
+          : moving
+            ? Math.abs(Math.sin(walkPhase)) * 2.0
+            : Math.sin(time * 2 + follower.seed * 8) * 0.7;
   const restOffset = !held && state === FollowerState.Rest && follower.arrived ? 5 : 0;
-  const breath = basking || cozy ? 1 + Math.sin(time * 1.5 + follower.seed * 5) * 0.012 : 1;
+  const breath = basking
+    ? 1 + Math.sin(time * 1.5 + follower.seed * 5) * 0.024
+    : cozy
+      ? 1 + Math.sin(time * 1.5 + follower.seed * 5) * 0.012
+      : 1;
   const step = held
     ? Math.sin(time * 11 + follower.seed * 7) * 3
     : moving
@@ -404,6 +408,29 @@ export function drawFollowerBody(
     ctx.arc(0, -28, radius, 0, TAU);
     ctx.fill();
   }
+  if (basking) {
+    const rayPulse = 0.72 + 0.28 * Math.sin(time * 2.2 + follower.seed * 5);
+    ctx.save();
+    ctx.translate(0, -32);
+    ctx.rotate(time * 0.35 + follower.seed * 4);
+    ctx.strokeStyle = `rgba(255, 226, 140, ${0.34 * rayPulse})`;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    for (let index = 0; index < 8; index += 1) {
+      const angle = (index / 8) * TAU;
+      const inner = 30;
+      const outer = index % 2 === 0 ? 43 : 37;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
+      ctx.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = `rgba(255, 214, 120, ${0.16 + 0.05 * Math.sin(time * 2.2 + follower.seed * 5)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 22, 6.5, 0, 0, TAU);
+    ctx.fill();
+  }
   if (cozy) {
     const warmPulse = 0.9 + 0.1 * Math.sin(time * 4.6 + follower.seed * 5);
     const glow = ctx.createRadialGradient(0, -26, 4, 0, -26, 42);
@@ -426,7 +453,13 @@ export function drawFollowerBody(
   if (held) {
     ctx.rotate(Math.sin(time * 7 + follower.seed * 6) * 0.05);
   } else if (basking) {
-    ctx.rotate(-0.1 + Math.sin(time * 1.6 + follower.seed * 6) * 0.035);
+    ctx.rotate(
+      -0.17 +
+        Math.sin(time * 1.6 + follower.seed * 6) * 0.05 +
+        Math.sin(time * 0.73 + follower.seed * 3) * 0.025,
+    );
+  } else if (playing) {
+    ctx.rotate(Math.sin(time * 4.2 + follower.seed * 8) * 0.09);
   } else if (cozy) {
     ctx.rotate(Math.sin(time * 1.6 + follower.seed * 6) * 0.03);
   } else if (state === FollowerState.Flee) {
@@ -1201,11 +1234,18 @@ export function drawFollowerBody(
     arm(-8.5, -20, -13, -24, leftHand.x, leftHand.y);
     arm(8.5, -20, 13, -24, rightHand.x, rightHand.y);
   } else if (basking) {
-    const sway = Math.sin(time * 2.1 + follower.seed * 7) * 2.4;
-    leftHand = { x: -19, y: -18 - sway };
-    rightHand = { x: 19, y: -18 + sway };
-    arm(-8.5, -20, -13, -22 - sway * 0.3, leftHand.x, leftHand.y);
-    arm(8.5, -20, 13, -22 + sway * 0.3, rightHand.x, rightHand.y);
+    const sway = Math.sin(time * 2.1 + follower.seed * 7) * 2.6;
+    const lift = Math.sin(time * 1.35 + follower.seed * 4) * 1.8;
+    leftHand = { x: -21, y: -24 - sway - lift };
+    rightHand = { x: 21, y: -24 + sway - lift };
+    arm(-8.5, -20, -14, -25 - sway * 0.3 - lift * 0.4, leftHand.x, leftHand.y);
+    arm(8.5, -20, 14, -25 + sway * 0.3 - lift * 0.4, rightHand.x, rightHand.y);
+  } else if (playing) {
+    const wave = Math.sin(follower.stateTime * 9 + follower.seed * 6) * 3.4;
+    leftHand = { x: -16.5, y: -34 + wave };
+    rightHand = { x: 16.5, y: -34 - wave };
+    arm(-8.5, -20, -13, -28, leftHand.x, leftHand.y);
+    arm(8.5, -20, 13, -28, rightHand.x, rightHand.y);
   } else if (cozy) {
     const sway = Math.sin(time * 1.8 + follower.seed * 6) * 1.6;
     leftHand = { x: -9.2 + sway * 0.5, y: -24.5 - sway * 0.4 };
@@ -2609,7 +2649,7 @@ export function drawFollowerBody(
     drawBrow(ctx, eyeOffset, eyeY - 6.6, 2.7, 1.1, browColor);
     drawOpenMouth(ctx, 0, mouthY, 2.4, 3.1);
   } else if (basking) {
-    const baskPhase = (time * 0.28 + follower.seed * 4) % 4;
+    const baskPhase = (time * 0.34 + follower.seed * 4) % 4;
     const baskVariant = Math.floor(baskPhase);
     const baskLocal = baskPhase - baskVariant;
     const baskBlink =
@@ -2626,12 +2666,24 @@ export function drawFollowerBody(
       drawBrow(ctx, eyeOffset, eyeY - 6.8, 2.6, -0.3, browColor);
       drawSmile(ctx, 0, mouthY + 0.3, 3.0);
     } else if (baskVariant === 1) {
-      // 陶醉開口
+      // 陶醉開口：輕輕噘成小圓嘴，像在哼「嗚～」
       drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
       drawClosedEye(ctx, eyeOffset, eyeY + 0.4, 3.9, 3.2, 2.3);
       drawBrow(ctx, -eyeOffset, eyeY - 6.9, 2.6, 0.45, browColor);
       drawBrow(ctx, eyeOffset, eyeY - 6.9, 2.6, -0.45, browColor);
-      drawOpenMouth(ctx, 0, mouthY + 0.6, 3.0, 2.8);
+      const humMouth = Math.sin(time * 4.4 + follower.seed * 6) * 0.35;
+      drawOpenMouth(ctx, 0, mouthY + 0.7, 2.3, 2.9 + humMouth);
+      ctx.strokeStyle = 'rgba(255, 214, 130, 0.75)';
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = 'round';
+      for (let ring = 0; ring < 2; ring += 1) {
+        const hum = (time * 1.5 + follower.seed * 3 + ring * 0.5) % 1;
+        ctx.globalAlpha = (1 - hum) * 0.7;
+        ctx.beginPath();
+        ctx.arc(0, mouthY + 0.7, 4.2 + hum * 4.6, -0.6, 0.9);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
       drawMusicNote(
         ctx,
         7.6,
@@ -2738,6 +2790,26 @@ export function drawFollowerBody(
     ctx.beginPath();
     ctx.ellipse(-10.2, cheekY - 1.0, 1.4, 0.55, -0.4, 0, TAU);
     ctx.ellipse(10.2, cheekY - 1.0, 1.4, 0.55, 0.4, 0, TAU);
+    ctx.fill();
+  } else if (playing) {
+    const playPhase = (time * 0.55 + follower.seed * 4) % 2;
+    if (playPhase < 1) {
+      drawGlossyEye(ctx, -eyeOffset, eyeY, 3.2, 4.1, eyeColor, sparkleEyes);
+      drawGlossyEye(ctx, eyeOffset, eyeY, 3.2, 4.1, eyeColor, sparkleEyes);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.9, 2.6, -0.5, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.9, 2.6, 0.5, browColor);
+      drawOpenMouth(ctx, 0, mouthY + 0.3, 3.0, 3.1);
+    } else {
+      drawClosedEye(ctx, -eyeOffset, eyeY + 0.2, 3.9, 3.2, 2.3);
+      drawClosedEye(ctx, eyeOffset, eyeY + 0.2, 3.9, 3.2, 2.3);
+      drawBrow(ctx, -eyeOffset, eyeY - 6.9, 2.6, -0.35, browColor);
+      drawBrow(ctx, eyeOffset, eyeY - 6.9, 2.6, 0.35, browColor);
+      drawOpenMouth(ctx, 0, mouthY + 0.4, 2.8, 2.9);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(-10.4, cheekY - 1.0, 1.4, 0.55, -0.4, 0, TAU);
+    ctx.ellipse(10.4, cheekY - 1.0, 1.4, 0.55, 0.4, 0, TAU);
     ctx.fill();
   } else if (blinking || (state === FollowerState.Worship && follower.arrived)) {
     drawClosedEye(ctx, -eyeOffset, eyeY + 0.4, 3.2, 2.2);
@@ -3409,9 +3481,10 @@ export function drawFollowerBody(
     }
   }
 
-  const blushAlpha = basking ? 0.68 : cozy ? 0.64 : held ? 0.5 : 0.42;
-  const blushRadiusX = basking ? 3.3 : cozy ? 3.1 : 2.8;
-  const blushRadiusY = basking ? 2.2 : cozy ? 2.0 : 1.8;
+  const happyBlush = cozy || playing;
+  const blushAlpha = basking ? 0.68 : happyBlush ? 0.64 : held ? 0.5 : 0.42;
+  const blushRadiusX = basking ? 3.3 : happyBlush ? 3.1 : 2.8;
+  const blushRadiusY = basking ? 2.2 : happyBlush ? 2.0 : 1.8;
   ctx.fillStyle = cozy
     ? `rgba(244, 132, 82, ${blushAlpha})`
     : `rgba(238, 124, 97, ${blushAlpha})`;
@@ -3763,15 +3836,13 @@ export function drawFollowerOverlays(
   selected = false,
 ): void {
   const held = follower.held;
-  const basking =
-    !held &&
-    follower.sunJoy > 0.05 &&
-    follower.arrived &&
-    (follower.state === FollowerState.Cheer || follower.state === FollowerState.Idle);
+  const basking = isFollowerBasking(follower);
   const cozy = !held && follower.state === FollowerState.Cozy && follower.arrived;
+  const playing = !held && follower.state === FollowerState.Play && follower.arrived;
   const moving = !held && !follower.arrived && follower.targetAngle !== null;
-  const hop =
-    follower.state === FollowerState.Cheer && follower.arrived && !basking && !held
+  const hop = playing
+    ? Math.abs(Math.sin(follower.stateTime * 7.2 + follower.seed * 6)) * 7.5
+    : follower.state === FollowerState.Cheer && follower.arrived && !basking && !held
       ? Math.abs(Math.sin(follower.stateTime * 9)) * 6.5
       : 0;
   const bob = held
@@ -3780,9 +3851,11 @@ export function drawFollowerOverlays(
       ? Math.sin(time * 1.8 + follower.seed * 6) * 1.0
       : cozy
         ? Math.sin(time * 1.8 + follower.seed * 6) * 0.8
-        : moving
-          ? Math.abs(Math.sin(follower.stateTime * 9)) * 2.0
-          : Math.sin(time * 2 + follower.seed * 8) * 0.7;
+        : playing
+          ? 0
+          : moving
+            ? Math.abs(Math.sin(follower.stateTime * 9)) * 2.0
+            : Math.sin(time * 2 + follower.seed * 8) * 0.7;
 
   if (follower.wish) {
     const pulse = 1 + Math.sin(time * 3.2 + follower.id) * 0.055;
@@ -3872,17 +3945,61 @@ export function drawFollowerOverlays(
     drawSparkle(ctx, 11, -73 + floatA * 1.5, 3.4, 'rgba(255, 224, 138, 0.95)');
     drawSparkle(ctx, -15, -66 + floatB * 1.8, 2.6, 'rgba(255, 244, 200, 0.95)');
     drawHeartShape(ctx, -12 + floatB * 1.5, -73, 4.6, 'rgba(255, 150, 150, 0.88)');
-    // contented sigh wave near the mouth
-    const sigh = (time * 0.5 + follower.seed * 2) % 1;
-    if (sigh < 0.6) {
-      ctx.strokeStyle = `rgba(255, 214, 130, ${0.55 * (1 - sigh / 0.6)})`;
-      ctx.lineWidth = 1.4;
+    // contented humming ripples "uuu~" floating out from the mouth
+    for (let ring = 0; ring < 3; ring += 1) {
+      const wave = (time * 0.58 + follower.seed * 2 + ring * 0.3) % 1;
+      const alpha = Math.sin(Math.PI * wave) * (1 - wave * 0.55);
+      if (alpha < 0.04) {
+        continue;
+      }
+      const wx = 11 + wave * 10;
+      const wy =
+        -41 - wave * 8 + Math.sin(time * 5.5 + ring * 1.4 + follower.seed * 6) * 0.9;
+      ctx.strokeStyle = `rgba(255, 214, 130, ${0.66 * alpha})`;
+      ctx.lineWidth = 1.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(8 + sigh * 8, -44 - sigh * 6);
-      ctx.quadraticCurveTo(11 + sigh * 8, -47 - sigh * 6, 14 + sigh * 8, -44 - sigh * 6);
+      ctx.moveTo(wx, wy);
+      ctx.quadraticCurveTo(wx + 2.0, wy - 2.4, wx + 4.2, wy);
+      ctx.quadraticCurveTo(wx + 5.8, wy + 2.0, wx + 7.6, wy - 0.6);
       ctx.stroke();
     }
+  } else if (playing) {
+    const spin = Math.sin(time * 2.3 + follower.seed * 6);
+    const confettiColors = ['#ffd27a', '#ff9aa8', '#8fe3d6', '#bfe8ff'];
+    for (let index = 0; index < 4; index += 1) {
+      const phase = (time * 0.9 + follower.seed * 5 + index * 0.27) % 1;
+      const cx = Math.sin(time * 2 + index * 1.8 + follower.seed * 8) * (10 + index * 4);
+      const cy = -56 - phase * 26;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(time * 2.4 + index);
+      ctx.globalAlpha = (1 - phase) * 0.9;
+      ctx.fillStyle = confettiColors[index % confettiColors.length] ?? '#ffd27a';
+      ctx.fillRect(-2, -1.2, 4, 2.4);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    drawMusicNote(
+      ctx,
+      20 + spin * 2,
+      -60 - ((time * 6 + follower.seed * 14) % 9),
+      5.2,
+      '#2f9d94',
+      -0.14,
+    );
+    drawMusicNote(
+      ctx,
+      -21 - spin * 2,
+      -56 - ((time * 5 + follower.seed * 9 + 4) % 8),
+      4.6,
+      '#ee7c61',
+      0.16,
+    );
+    ctx.restore();
+    drawSparkle(ctx, 10, -70 + spin * 1.6, 3.2, 'rgba(255, 224, 138, 0.95)');
+    drawHeartShape(ctx, -12, -72 - spin * 1.2, 4.0, 'rgba(255, 150, 150, 0.9)');
   } else if (cozy) {
     const floatA = Math.sin(time * 1.6 + follower.seed * 8);
     const floatB = Math.sin(time * 1.3 + follower.seed * 4 + 1.2);
