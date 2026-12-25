@@ -22,7 +22,13 @@ import {
   SUN_REWARD_FAITH,
   SUN_REWARD_MANA,
 } from '../powers/rewards';
-import { TILE_ANGLE, angleDistanceTiles, tileCenterAngle, tileIndexAtAngle } from '../world/arc';
+import {
+  TILE_ANGLE,
+  TILE_COUNT,
+  angleDistanceTiles,
+  tileCenterAngle,
+  tileIndexAtAngle,
+} from '../world/arc';
 import { DEFAULT_WORLD_SEED, TERRAIN_ACTION_DEFS, TERRAIN_INFO, TerrainType } from '../world/terrain';
 
 const view: SimViewport = {
@@ -311,7 +317,7 @@ describe('simulation: followers and buildings economy', () => {
 
   it('farms auto-assign workers, grow crops and harvest faith', () => {
     const { sim } = createSim();
-    const placed = sim.buildings.place('farm', 79);
+    const placed = sim.buildings.place('farm', TILE_COUNT - 1);
     expect(placed.ok).toBe(true);
     expect(placed.building).toBeDefined();
     const faithAfterBuild = sim.state.resources.faith;
@@ -395,7 +401,7 @@ describe('simulation: followers and buildings economy', () => {
   it('supports dragging followers: held followers pause, drops assign work, worship or rest', () => {
     const { sim } = createSim();
     sim.resources.addFaith(200);
-    const farm = sim.buildings.place('farm', 79).building;
+    const farm = sim.buildings.place('farm', TILE_COUNT - 1).building;
     expect(farm).toBeDefined();
     const house = sim.buildings.place('house', 1).building;
     expect(house).toBeDefined();
@@ -407,7 +413,7 @@ describe('simulation: followers and buildings economy', () => {
     advance(sim, 1.2);
     expect(worker.angle).toBe(heldAngle);
 
-    const workDrop = sim.followers.dropFollower(worker.id, tileCenterAngle(79));
+    const workDrop = sim.followers.dropFollower(worker.id, tileCenterAngle(TILE_COUNT - 1));
     expect(workDrop.assignment).toBe('work');
     expect(workDrop.buildingName).toBe('農田');
     expect(worker.held).toBe(false);
@@ -429,11 +435,11 @@ describe('simulation: followers and buildings economy', () => {
   it('moves buildings to valid tiles, rejects blocked targets and retargets assigned workers', () => {
     const { sim } = createSim();
     sim.resources.addFaith(200);
-    const farm = sim.buildings.place('farm', 79).building;
+    const farm = sim.buildings.place('farm', TILE_COUNT - 1).building;
     if (!farm) {
       throw new Error('missing farm');
     }
-    const oldTile = sim.world.getTile(79);
+    const oldTile = sim.world.getTile(TILE_COUNT - 1);
     expect(oldTile.buildingId).toBe(farm.id);
 
     const worker = sim.state.followers[0];
@@ -441,14 +447,14 @@ describe('simulation: followers and buildings economy', () => {
       throw new Error('missing follower');
     }
     sim.followers.beginDrag(worker.id);
-    expect(sim.followers.dropFollower(worker.id, tileCenterAngle(79)).assignment).toBe('work');
+    expect(sim.followers.dropFollower(worker.id, tileCenterAngle(TILE_COUNT - 1)).assignment).toBe('work');
     advance(sim, 8);
     expect(worker.arrived).toBe(true);
     expect(worker.state).toBe(FollowerState.Work);
 
     const candidates = sim.state.tiles.filter(
       (tile) =>
-        tile.index !== 79 &&
+        tile.index !== TILE_COUNT - 1 &&
         tile.buildingId === null &&
         TERRAIN_INFO[tile.terrain].buildable &&
         tile.fire <= 0 &&
@@ -456,8 +462,8 @@ describe('simulation: followers and buildings economy', () => {
     );
     candidates.sort(
       (a, b) =>
-        angleDistanceTiles(tileCenterAngle(a.index), tileCenterAngle(79)) -
-        angleDistanceTiles(tileCenterAngle(b.index), tileCenterAngle(79)),
+        angleDistanceTiles(tileCenterAngle(a.index), tileCenterAngle(TILE_COUNT - 1)) -
+        angleDistanceTiles(tileCenterAngle(b.index), tileCenterAngle(TILE_COUNT - 1)),
     );
     const target = candidates[0];
     expect(target).toBeDefined();
@@ -491,7 +497,7 @@ describe('simulation: followers and buildings economy', () => {
   it('lets dragged workers stay longer and take over full workplace slots', () => {
     const { sim } = createSim();
     sim.resources.addFaith(200);
-    const farm = sim.buildings.place('farm', 79).building;
+    const farm = sim.buildings.place('farm', TILE_COUNT - 1).building;
     if (!farm) {
       throw new Error('missing farm');
     }
@@ -501,11 +507,11 @@ describe('simulation: followers and buildings economy', () => {
     }
 
     sim.followers.beginDrag(first.id);
-    expect(sim.followers.dropFollower(first.id, tileCenterAngle(79)).assignment).toBe('work');
+    expect(sim.followers.dropFollower(first.id, tileCenterAngle(TILE_COUNT - 1)).assignment).toBe('work');
     sim.followers.beginDrag(second.id);
-    expect(sim.followers.dropFollower(second.id, tileCenterAngle(79)).assignment).toBe('work');
+    expect(sim.followers.dropFollower(second.id, tileCenterAngle(TILE_COUNT - 1)).assignment).toBe('work');
     sim.followers.beginDrag(third.id);
-    const drop = sim.followers.dropFollower(third.id, tileCenterAngle(79) - TILE_ANGLE * 0.5);
+    const drop = sim.followers.dropFollower(third.id, tileCenterAngle(TILE_COUNT - 1) - TILE_ANGLE * 0.5);
     expect(drop.assignment).toBe('work');
     expect(drop.replacedName).toBeDefined();
     const assigned = sim.state.followers.filter((follower) => follower.jobId === farm.id);
@@ -517,7 +523,7 @@ describe('simulation: followers and buildings economy', () => {
     third.arrived = true;
     third.stateTime = 0;
     third.jobId = farm.id;
-    third.targetAngle = tileCenterAngle(79);
+    third.targetAngle = tileCenterAngle(TILE_COUNT - 1);
     advance(sim, 15);
     expect(third.state).toBe(FollowerState.Work);
     expect(third.jobId).toBe(farm.id);

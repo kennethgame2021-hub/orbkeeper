@@ -70,10 +70,11 @@ export class AudioSynth {
         break;
       case 'bask': {
         const amount = Number.isFinite(variant) ? Math.min(1, Math.max(0, variant)) : 0;
-        const base = 252 + amount * 86;
-        this.humSyllable(start, base * 0.96, 0.26, 0.105);
-        this.humSyllable(start + 0.31, base * 1.02, 0.24, 0.1);
-        this.humSyllable(start + 0.6, base * 1.07, 0.6, 0.13);
+        const base = 226 + amount * 76;
+        const trill = 8.8 + amount * 2.6;
+        this.cooSyllable(start, base, 0.25, 0.12, trill);
+        this.cooSyllable(start + 0.28, base * 1.045, 0.24, 0.11, trill * 1.04);
+        this.cooSyllable(start + 0.55, base * 1.09, 0.56, 0.125, trill * 0.96);
         break;
       }
       case 'reward':
@@ -182,11 +183,12 @@ export class AudioSynth {
     oscillator.stop(start + duration + 0.04);
   }
 
-  private humSyllable(
+  private cooSyllable(
     start: number,
     baseFrequency: number,
     duration: number,
     gain: number,
+    trillRate: number,
   ): void {
     if (!this.context || !this.master) {
       return;
@@ -195,38 +197,57 @@ export class AudioSynth {
     const end = start + duration;
 
     const mix = context.createGain();
-    mix.gain.value = 0.7;
+    mix.gain.value = 0.85;
 
-    const saw = context.createOscillator();
-    saw.type = 'sawtooth';
-    const body = context.createOscillator();
-    body.type = 'triangle';
-    for (const oscillator of [saw, body]) {
-      oscillator.frequency.setValueAtTime(baseFrequency * 0.94, start);
+    const throat = context.createOscillator();
+    throat.type = 'triangle';
+    const reed = context.createOscillator();
+    reed.type = 'sawtooth';
+    const reedGain = context.createGain();
+    reedGain.gain.value = 0.34;
+    reed.connect(reedGain);
+    reedGain.connect(mix);
+    throat.connect(mix);
+
+    const attack = Math.min(0.05, duration * 0.24);
+    for (const oscillator of [throat, reed]) {
+      oscillator.frequency.setValueAtTime(baseFrequency * 0.8, start);
       oscillator.frequency.exponentialRampToValueAtTime(
-        baseFrequency * 1.17,
-        start + duration * 0.38,
+        baseFrequency * 1.07,
+        start + attack + Math.min(0.02, duration * 0.08),
       );
-      oscillator.frequency.exponentialRampToValueAtTime(baseFrequency * 0.89, end);
-      oscillator.connect(mix);
+      oscillator.frequency.exponentialRampToValueAtTime(
+        baseFrequency * 1.02,
+        start + duration * 0.55,
+      );
+      oscillator.frequency.exponentialRampToValueAtTime(baseFrequency * 0.84, end);
     }
 
     const vibrato = context.createOscillator();
     vibrato.type = 'sine';
-    vibrato.frequency.setValueAtTime(5.3, start);
+    vibrato.frequency.setValueAtTime(5.6, start);
     const vibratoDepth = context.createGain();
-    vibratoDepth.gain.setValueAtTime(baseFrequency * 0.014, start);
+    vibratoDepth.gain.setValueAtTime(baseFrequency * 0.012, start);
     vibrato.connect(vibratoDepth);
-    vibratoDepth.connect(saw.frequency);
-    vibratoDepth.connect(body.frequency);
+    vibratoDepth.connect(throat.frequency);
+    vibratoDepth.connect(reed.frequency);
 
+    const rounded = context.createBiquadFilter();
+    rounded.type = 'lowpass';
+    rounded.frequency.setValueAtTime(1150, start);
+    rounded.Q.setValueAtTime(0.8, start);
+    mix.connect(rounded);
+
+    const tremoloStage = context.createGain();
+    tremoloStage.gain.value = 1;
     const output = context.createGain();
+    tremoloStage.connect(output);
     output.connect(this.master);
 
     const formants: Array<[number, number, number]> = [
-      [340, 4, 1],
-      [820, 6.5, 0.36],
-      [2380, 9, 0.09],
+      [350, 3.6, 1],
+      [720, 6, 0.46],
+      [2250, 8, 0.06],
     ];
     for (const [frequency, quality, level] of formants) {
       const filter = context.createBiquadFilter();
@@ -235,30 +256,39 @@ export class AudioSynth {
       filter.Q.setValueAtTime(quality, start);
       const bandGain = context.createGain();
       bandGain.gain.value = level;
-      mix.connect(filter);
+      rounded.connect(filter);
       filter.connect(bandGain);
-      bandGain.connect(output);
+      bandGain.connect(tremoloStage);
     }
 
     const warmth = context.createBiquadFilter();
     warmth.type = 'lowpass';
-    warmth.frequency.setValueAtTime(460, start);
+    warmth.frequency.setValueAtTime(420, start);
     const warmthGain = context.createGain();
-    warmthGain.gain.value = 0.3;
-    mix.connect(warmth);
+    warmthGain.gain.value = 0.42;
+    rounded.connect(warmth);
     warmth.connect(warmthGain);
-    warmthGain.connect(output);
+    warmthGain.connect(tremoloStage);
 
-    const attack = Math.min(0.085, duration * 0.28);
     output.gain.setValueAtTime(0.0001, start);
     output.gain.linearRampToValueAtTime(gain, start + attack);
-    output.gain.linearRampToValueAtTime(gain * 0.8, start + duration * 0.5);
-    output.gain.linearRampToValueAtTime(gain, start + duration * 0.68);
+    output.gain.linearRampToValueAtTime(gain * 0.86, start + duration * 0.5);
     output.gain.exponentialRampToValueAtTime(0.0001, end);
 
-    for (const oscillator of [saw, body, vibrato]) {
+    const tremolo = context.createOscillator();
+    tremolo.type = 'sine';
+    tremolo.frequency.setValueAtTime(trillRate, start);
+    const tremoloDepth = context.createGain();
+    tremoloDepth.gain.setValueAtTime(0, start);
+    tremoloDepth.gain.linearRampToValueAtTime(0.46, start + attack);
+    tremoloDepth.gain.setValueAtTime(0.46, start + duration * 0.72);
+    tremoloDepth.gain.linearRampToValueAtTime(0, end);
+    tremolo.connect(tremoloDepth);
+    tremoloDepth.connect(tremoloStage.gain);
+
+    for (const oscillator of [throat, reed, vibrato, tremolo]) {
       oscillator.start(start);
-      oscillator.stop(end + 0.08);
+      oscillator.stop(end + 0.07);
     }
   }
 

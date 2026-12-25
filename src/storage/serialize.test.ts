@@ -3,6 +3,7 @@ import { defaultFollowerLook } from '../entities/appearance';
 import { createBuilding } from '../entities/buildings';
 import { FollowerState } from '../entities/followers';
 import { createInitialState } from '../systems/GameState';
+import { TILE_COUNT } from '../world/arc';
 import {
   SaveError,
   createSaveData,
@@ -190,6 +191,55 @@ describe('save serialization', () => {
     };
     unknown.buildings[1].type = 'castle';
     expect(() => parseSaveData(unknown)).toThrow(/未知的建築類型/);
+  });
+
+  it('migrates legacy 80-tile saves onto the larger planet', () => {
+    const state = createInitialState(20261221);
+    const farm = createBuilding(10, 'farm', 2);
+    state.buildings.push(farm);
+    state.tiles[2].buildingId = farm.id;
+    state.followers[0].angle = 0.5;
+    const save = createSaveData(state, { angle: 0.25, zoomFactor: 0.62 });
+    const legacy = JSON.parse(JSON.stringify(save)) as {
+      tiles: Array<Record<string, unknown>>;
+      buildings: Array<Record<string, unknown>>;
+      followers: Array<Record<string, unknown>>;
+    };
+    const oldCount = 80;
+    legacy.tiles = Array.from({ length: oldCount }, (_, index) => ({
+      index,
+      terrain: index === 40 ? 'rock' : 'grass',
+      height: index === 40 ? 24 : 5,
+      targetHeight: index === 40 ? 24 : 5,
+      moisture: 0.5,
+      growth: 0,
+      fire: 0,
+      plant: 'none',
+      plantGrowth: 0,
+      plantSeed: 0.5,
+      wet: 0,
+      sunlit: 0,
+      buildingId: null,
+    }));
+    legacy.buildings = [
+      { ...(save.buildings[0] as unknown as Record<string, unknown>), tileIndex: 0 },
+      { ...(farm as unknown as Record<string, unknown>), tileIndex: 2 },
+    ];
+    legacy.followers[0].speed = 0.095;
+
+    const parsed = parseSaveData(legacy);
+    expect(parsed.tiles).toHaveLength(TILE_COUNT);
+    expect(parsed.tiles[0].buildingId).toBe(1);
+    const parsedFarm = parsed.buildings.find((building) => building.type === 'farm');
+    expect(parsedFarm?.tileIndex).toBe(3);
+    expect(parsed.tiles[3].buildingId).toBe(parsedFarm?.id);
+    expect(parsed.tiles[3].terrain).toBe('grass');
+    expect(parsed.tiles[60].terrain).toBe('rock');
+    expect(parsed.tiles[60].height).toBe(24);
+    expect(parsed.tiles[61].terrain).toBe('grass');
+    expect(parsed.followers[0].angle).toBeCloseTo(0.5, 10);
+    expect(parsed.followers[0].speed).toBeCloseTo(0.095 * (80 / TILE_COUNT), 4);
+    expect(parsed.camera.zoomFactor).toBeCloseTo(0.62, 5);
   });
 
   it('clears a held follower when loading a save', () => {

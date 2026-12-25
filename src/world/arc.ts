@@ -1,9 +1,9 @@
 import { TAU } from '../core/math';
 import type { Tile } from './terrain';
 
-export const TILE_COUNT = 80;
+export const TILE_COUNT = 120;
 export const TILE_ANGLE = TAU / TILE_COUNT;
-export const PLANET_RADIUS = 900;
+export const PLANET_RADIUS = 1350;
 export const TILE_ARC = PLANET_RADIUS * TILE_ANGLE;
 
 export function wrapAngle(angle: number): number {

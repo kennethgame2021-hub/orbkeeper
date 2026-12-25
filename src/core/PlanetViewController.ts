@@ -9,7 +9,7 @@ import {
 import type { SimViewport } from '../systems/SimContext';
 
 const INITIAL_ANGLE = tileCenterAngle(0);
-const MIN_ZOOM_FACTOR = 0.62;
+const MIN_ZOOM_FACTOR = 0.5;
 const MAX_ZOOM_FACTOR = 1.55;
 const ANGLE_SMOOTHING = 12;
 const ZOOM_SMOOTHING = 9;
@@ -44,7 +44,7 @@ export class PlanetViewController implements SimViewport {
     this.width = width;
     this.height = height;
     const aspect = width / height;
-    this.fitZoom = clamp(width / 1400, 0.5, 1.0);
+    this.fitZoom = clamp(width / 1600, 0.5, 1.0);
     if (aspect < 0.8) {
       this.anchorY = height * 0.5;
     } else if (aspect > 2 && height < 560) {

@@ -53,9 +53,9 @@ describe('arc: tile mapping', () => {
 
   it('computes signed circular tile deltas', () => {
     expect(tileDelta(0, 3)).toBe(3);
-    expect(tileDelta(79, 1)).toBe(2);
-    expect(tileDelta(1, 79)).toBe(-2);
-    expect(tileDelta(0, 40)).toBe(40);
+    expect(tileDelta(TILE_COUNT - 1, 1)).toBe(2);
+    expect(tileDelta(1, TILE_COUNT - 1)).toBe(-2);
+    expect(tileDelta(0, TILE_COUNT / 2)).toBe(TILE_COUNT / 2);
   });
 });
 
@@ -74,7 +74,7 @@ describe('arc: path finding', () => {
   });
 
   it('returns zero when both directions are blocked', () => {
-    const wall = (index: number): boolean => index === 2 || index === 79;
+    const wall = (index: number): boolean => index === 2 || index === TILE_COUNT - 1;
     expect(pickPathDirection(tileCenterAngle(0), tileCenterAngle(40), wall)).toBe(0);
   });
 

@@ -170,9 +170,9 @@ export function createTiles(seed: number): Tile[] {
 
     let terrain = classifyTerrain(elevation, moistureValue);
     const distanceFromStart = Math.abs(tileDelta(0, index));
-    const forced = distanceFromStart <= 7;
+    const forced = distanceFromStart <= 10;
     if (forced) {
-      terrain = distanceFromStart <= 5 && index % 3 === 1 ? TerrainType.Soil : TerrainType.Grass;
+      terrain = distanceFromStart <= 8 && index % 3 === 1 ? TerrainType.Soil : TerrainType.Grass;
     }
 
     const variation = rng();
@@ -248,7 +248,7 @@ export function createTiles(seed: number): Tile[] {
   }
 
   let treesPlaced = 0;
-  for (const index of [8, 72, 9, 71, 10, 70]) {
+  for (const index of [11, 109, 12, 108, 13, 107]) {
     const tile = tiles[index];
     if (
       treesPlaced < 2 &&

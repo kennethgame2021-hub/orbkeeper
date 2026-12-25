@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import { BUILDING_DEFS } from '../entities/buildings';
 import type { Building, BuildingType } from '../entities/buildings';
-import { FollowerState } from '../entities/followers';
+import { BASE_FOLLOWER_SPEED, FollowerState } from '../entities/followers';
 import type { Follower, WishType } from '../entities/followers';
 import { clampLookValue, defaultFollowerLook } from '../entities/appearance';
 import { INITIAL_FAITH } from '../systems/GameState';
@@ -11,8 +11,9 @@ import type { PlantType, Tile } from '../world/terrain';
 import type { GameSettings, GameState, GameStats, Resources } from '../systems/GameState';
 
 export const SAVE_VERSION = 1 as const;
-export const MIN_ZOOM_FACTOR = 0.62;
+export const MIN_ZOOM_FACTOR = 0.5;
 export const MAX_ZOOM_FACTOR = 1.55;
+export const LEGACY_TILE_COUNTS: readonly number[] = [80];
 
 export interface SaveCamera {
   angle: number;
@@ -103,6 +104,23 @@ function parseTile(raw: unknown, index: number): Tile {
   };
 }
 
+function stretchLegacyTiles(oldTiles: Tile[]): Tile[] {
+  const oldCount = oldTiles.length;
+  const tiles: Tile[] = [];
+  for (let index = 0; index < TILE_COUNT; index += 1) {
+    const oldIndex = Math.min(
+      oldCount - 1,
+      Math.floor(((index + 0.5) * oldCount) / TILE_COUNT),
+    );
+    const source = oldTiles[oldIndex];
+    if (!source) {
+      throw new SaveError('存檔中的地塊資料無效');
+    }
+    tiles.push({ ...source, index, buildingId: null });
+  }
+  return tiles;
+}
+
 function parseBuilding(raw: unknown, tileCount: number): Building {
   if (!isRecord(raw)) {
     throw new SaveError('存檔中的建築資料無效');
@@ -130,7 +148,7 @@ function parseBuilding(raw: unknown, tileCount: number): Building {
   };
 }
 
-function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
+function parseFollower(raw: unknown, buildingIds: Set<number>, speedScale = 1): Follower {
   if (!isRecord(raw)) {
     throw new SaveError('存檔中的信徒資料無效');
   }
@@ -199,7 +217,10 @@ function parseFollower(raw: unknown, buildingIds: Set<number>): Follower {
     face: clampLookValue('face', integer(raw.face, look.face)),
     accessory: clampLookValue('accessory', integer(raw.accessory, look.accessory)),
     sunRewardCooldown: bounded(raw.sunRewardCooldown, 0, 0, 120),
-    speed: bounded(raw.speed, 0.085, 0.03, 0.3),
+    speed:
+      typeof raw.speed === 'number' && Number.isFinite(raw.speed)
+        ? bounded(raw.speed * speedScale, BASE_FOLLOWER_SPEED, 0.03, 0.3)
+        : BASE_FOLLOWER_SPEED,
     seed: bounded(raw.seed, 0.5, 0, 1),
     spawnAnim: bounded(raw.spawnAnim, 1, 0, 1),
   };
@@ -236,7 +257,16 @@ export function parseSaveData(raw: unknown): SaveData {
   if (raw.version !== SAVE_VERSION) {
     throw new SaveError(`不支援的存檔版本：${String(raw.version)}`);
   }
-  if (!Array.isArray(raw.tiles) || raw.tiles.length !== TILE_COUNT) {
+  if (!Array.isArray(raw.tiles)) {
+    throw new SaveError('存檔中的地塊數量不正確');
+  }
+  const legacyTileCount =
+    raw.tiles.length === TILE_COUNT
+      ? null
+      : LEGACY_TILE_COUNTS.includes(raw.tiles.length)
+        ? raw.tiles.length
+        : undefined;
+  if (legacyTileCount === undefined) {
     throw new SaveError('存檔中的地塊數量不正確');
   }
   if (!Array.isArray(raw.buildings)) {
@@ -246,12 +276,25 @@ export function parseSaveData(raw: unknown): SaveData {
     throw new SaveError('存檔中的信徒資料無效');
   }
 
-  const tiles = raw.tiles.map((tile, index) => parseTile(tile, index));
-  for (const tile of tiles) {
-    tile.buildingId = null;
+  let tiles = raw.tiles.map((tile, index) => parseTile(tile, index));
+  if (legacyTileCount !== null) {
+    tiles = stretchLegacyTiles(tiles);
+  } else {
+    for (const tile of tiles) {
+      tile.buildingId = null;
+    }
   }
 
-  const buildings = raw.buildings.map((building) => parseBuilding(building, TILE_COUNT));
+  const buildings = raw.buildings.map((building) => {
+    const parsed = parseBuilding(building, legacyTileCount ?? TILE_COUNT);
+    if (legacyTileCount !== null) {
+      parsed.tileIndex = Math.min(
+        TILE_COUNT - 1,
+        Math.floor(((parsed.tileIndex + 0.5) * TILE_COUNT) / legacyTileCount),
+      );
+    }
+    return parsed;
+  });
   const buildingIds = new Set<number>();
   const occupiedTiles = new Set<number>();
   for (const building of buildings) {
@@ -266,7 +309,10 @@ export function parseSaveData(raw: unknown): SaveData {
     throw new SaveError('存檔缺少神壇，無法載入世界');
   }
 
-  const followers = raw.followers.map((follower) => parseFollower(follower, buildingIds));
+  const followerSpeedScale = legacyTileCount === null ? 1 : legacyTileCount / TILE_COUNT;
+  const followers = raw.followers.map((follower) =>
+    parseFollower(follower, buildingIds, followerSpeedScale),
+  );
   const followerIds = new Set<number>();
   for (const follower of followers) {
     if (followerIds.has(follower.id)) {

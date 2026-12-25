@@ -495,3 +495,18 @@ src/
 - **移除建築**：`getTotalInvestedFaith`／`getRemoveRefund`（50% 向下取整）、`BuildingSystem.remove`（不可移除神壇、清空地塊、退還信仰、`releaseFromBuilding`、塵土粒子、飄字、`reclaim` 音效、`building-changed`）；`HudActions.onRemoveBuilding`、`InfoView.remove`、`.remove-btn` 按鈕（僅選取的非神壇建築顯示）；`Game.removeBuilding` 清除選取／資訊卡並立即存檔。
 - **魔力節奏**：`BASE_MANA_REGEN` 0.35 → 1.2／秒、`SUN_MANA_REGEN` 0.1 → 0.2／秒；`ResourceTickInfo.worshipManaBonus` 更名並擴充為 `buildingManaBonus`（含崇拜加成與星能水晶）；Lv.1 神壇崇拜加成數值不變。
 - **測試**：`npm.cmd test` 9 個檔案、77 項全數通過（新增 7 項：日照續哼與音高變體、水晶回魔與升級、風車被動產出、遊樂場願望加速／玩耍／回體、移除建築退還與釋放信徒、移除遊樂場解散玩耍信徒、新式建築與退款公式）；`npm.cmd run build` 通過（tsc + vite build）。Headless Edge CDP 實測（桌機 1280×820、手機 390×844、橫向 844×390）確認新式建築 Lv.1／Lv.5 外觀、11 張建造卡版面、遊樂場玩耍動畫與數值、`audio.play` 收到 `bask` 變體且無合成錯誤、獎勵小太陽重疊神壇時在移動／日照工具下皆成功吃掉、神壇不可移除、風車移除退還 14 信仰且地塊清空，全程無 Console 錯誤；截圖存於本機暫存（未入版控）。
+
+## 12. 2026-12-25 更新（大星球 120 格、起始區擴大與舊存檔遷移）
+
+- **星球加大**：`arc.ts` 的 `TILE_COUNT` 80 → 120、`PLANET_RADIUS` 900 → 1350，`TILE_ARC` 維持 70.69（建築與信徒的像素尺寸不變，純粹增加世界格數與周長）。起始平坦可建造區由神壇左右 ±7 格（15 格）擴大到 ±10 格（21 格）：`terrain.ts` 的 `forced` 條件改為 `distanceFromStart <= 10`，濕潤沃土範圍 `<= 8 && index % 3 === 1`；起始區外的裝飾樹位置由 `[8,72,9,71,10,70]` 改為 `[11,109,12,108,13,107]`（距神壇 ±11～±13 格）。
+- **步伐與初始配置**：信徒基礎行走速度 0.095 → 0.0633 rad/s（`BASE_FOLLOWER_SPEED`，換算後世界像素速度同為約 85.5 px/s，每格所需時間不變）、變動量 0.0015 → 0.001；初始三位信徒、`debugSpawnFollower`、`updateSpawning`、民居落成／升級的新信徒生成散開角度改以 `TILE_ANGLE` 等價格數表示（維持原有約 ±1.4～±2.5 格）。`schema.parseFollower` 舊存檔速度乘以 80/120。
+- **相機**：`fitZoom = clamp(width / 1600, 0.5, 1.0)`（原 1400），最低縮放倍率 0.62 → 0.5（`PlanetViewController` 與 `schema` 同步），桌機 1280×820 預設可見約 24 格、最小縮放可見約 53 格；手機 390×844 初始約 11 格。
+- **舊存檔遷移**：`schema.ts` 新增 `LEGACY_TILE_COUNTS = [80]` 與 `stretchLegacyTiles`。載入 80 格存檔時依新舊角度比例延展舊地塊（新格 j 取樣舊格 `floor((j+0.5)*80/120)`，保留地形／高度／濕度／植物／火勢／填海造湖狀態並清空 buildingId）、建築由舊格 i 映射到新格 `floor((i+0.5)*120/80)`、信徒角度與所有資源／統計／設定不變；120 與 80 以外的地塊數仍拒絕。
+- **測試**：`arc.test` 改用 `TILE_COUNT - 1` 與 `TILE_COUNT / 2`；`terrain.test` 驗證 120 格與 ±10 格起始區；`simulation.test` 的相鄰地塊 79 → `TILE_COUNT - 1`；`serialize.test` 新增「migrates legacy 80-tile saves onto the larger planet」（地塊延展、岩石與高度保留、農田映射到新格 3、信徒速度換算、0.62 縮放倍率接受）。全套 9 個檔案、78 項通過；`npm.cmd run build` 通過。
+- **Headless Edge 實測**：桌機 1280×820 初始可見約 24 格、縮小後 53 格；手機 390×844 初始約 11 格且無橫向溢出；起始區一次擺放 17 座建築（漁港因不鄰水被拒）仍不擁擠；注入舊 80 格存檔重新載入後確認農田映射新格 3、舊岩石（40）在新格 60 保留高度 24、信徒速度 0.0633、縮放倍率 0.62 還原、顯示載入存檔 Toast，全程無 Console 錯誤。
+
+## 13. 2026-12-25 更新（日照享受音效：帶震音的「咕咕咕」）
+
+- `AudioSynth` 的 `humSyllable`（嗚～哼唱）改為 `cooSyllable`：三角波主體（throat）＋鋸齒波泛音（reed，增益 0.34）混合，經低通 1150 Hz 圓潤化，再送入 /u/ 母音 formant 濾波器（350／720／2250 Hz）與 420 Hz 暖聲路徑；音高由 `0.8×f → 1.07×f（短促起音）→ 1.02×f → 0.84×f` 形成「咕」的圓潤滑音，另加 5.6 Hz 輕微顫音（±1.2% 音高）。
+- **震音（tremolo）**：新增 8.8–11.4 Hz（依信徒 `variant` 變化）正弦 LFO 經深度 0.46 的增益節點接到 `tremoloStage.gain`（基準 1，範圍 0.54–1.46，不會破音或出現負增益），起音淡入、尾段淡出；`bask` 事件依序呼叫三個音節（0.25 秒、0.24 秒、0.56 秒的短－短－長「咕、咕、咕～」），基準音高 226–302 Hz（依 `variant`），每信徒音色不同；事件名稱、`variant` 與 `SimEvent` 介面不變，`simulation.test` 無需改動。
+- **驗證**：`npm.cmd test` 9 個檔案、78 項通過，`npm.cmd run build` 通過；headless Edge 實測 `AudioContext running` 下 3 位信徒享受日照共觸發 5 次 `bask`（3 種 `variant`：0.81／0.46／0.12，全部成功呼叫 `AudioSynth` 無例外）、掉出 3 顆獎勵小太陽、無 Console 錯誤。README 日照享受、音效與實測描述同步改為震音「咕咕咕」。

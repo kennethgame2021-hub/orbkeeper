@@ -11,7 +11,7 @@ import {
 import type { Building, BuildingType } from './buildings';
 import { FollowerState, firstWishCooldown } from './followers';
 import type { Follower } from './followers';
-import { angleDistanceTiles, tileCenterAngle, wrapPositive } from '../world/arc';
+import { TILE_ANGLE, angleDistanceTiles, tileCenterAngle, wrapPositive } from '../world/arc';
 import type { SimulationContext } from '../systems/SimContext';
 import { TERRAIN_INFO } from '../world/terrain';
 
@@ -177,7 +177,7 @@ export class BuildingSystem {
     this.ctx.emit({ type: 'sound', name: 'build' });
 
     if (type === 'house') {
-      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
+      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * TILE_ANGLE * 0.9);
       this.ctx.followers.spawn(spawnAngle, {
         wishCooldown: firstWishCooldown(() => this.ctx.random()),
       });
@@ -363,7 +363,7 @@ export class BuildingSystem {
       this.ctx.resources.addMana(20);
       this.ctx.addFloatingText(`神壇 Lv.${building.level} · 魔力上限 +20`, center, altitude + 20, '#8fe9df', 17);
     } else if (building.type === 'house') {
-      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * 0.07);
+      const spawnAngle = wrapPositive(center + (this.ctx.random() * 2 - 1) * TILE_ANGLE * 0.9);
       this.ctx.followers.spawn(spawnAngle, {
         wishCooldown: firstWishCooldown(() => this.ctx.random()),
       });

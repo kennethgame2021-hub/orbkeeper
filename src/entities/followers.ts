@@ -63,6 +63,8 @@ export interface Follower {
   spawnAnim: number;
 }
 
+export const BASE_FOLLOWER_SPEED = 0.0633;
+export const FOLLOWER_SPEED_VARIATION = 0.001;
 export const WISH_REWARD = 2;
 export const WISH_COOLDOWN_MIN = 90;
 export const WISH_COOLDOWN_MAX = 140;
@@ -180,7 +182,7 @@ export function createFollower(id: number, angle: number, options: FollowerSpawn
     face: look.face,
     accessory: look.accessory,
     sunRewardCooldown: 0,
-    speed: 0.095 + ((id * 13) % 7) * 0.0015,
+    speed: BASE_FOLLOWER_SPEED + ((id * 13) % 7) * FOLLOWER_SPEED_VARIATION,
     seed: ((id * 97) % 1000) / 1000,
     spawnAnim: 0,
   };

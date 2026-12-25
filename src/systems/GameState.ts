@@ -3,7 +3,7 @@ import { createBuilding } from '../entities/buildings';
 import type { Follower } from '../entities/followers';
 import { createFollower } from '../entities/followers';
 import type { ActiveEffect } from '../powers/powers';
-import { tileCenterAngle } from '../world/arc';
+import { TILE_ANGLE, tileCenterAngle } from '../world/arc';
 import type { Tile } from '../world/terrain';
 import { createTiles } from '../world/terrain';
 
@@ -54,9 +54,9 @@ export function createInitialState(seed: number): GameState {
 
   const center = tileCenterAngle(0);
   const followers: Follower[] = [
-    createFollower(2, center - 0.12, { name: '露露', wish: 'rain', stateTimer: 1.0 }),
-    createFollower(3, center + 0.11, { name: '阿栗', wish: 'sunlight', stateTimer: 1.6 }),
-    createFollower(4, center + 0.2, { name: '米豆', wish: 'bless', stateTimer: 2.2 }),
+    createFollower(2, center - TILE_ANGLE * 1.53, { name: '露露', wish: 'rain', stateTimer: 1.0 }),
+    createFollower(3, center + TILE_ANGLE * 1.4, { name: '阿栗', wish: 'sunlight', stateTimer: 1.6 }),
+    createFollower(4, center + TILE_ANGLE * 2.55, { name: '米豆', wish: 'bless', stateTimer: 2.2 }),
   ];
 
   return {

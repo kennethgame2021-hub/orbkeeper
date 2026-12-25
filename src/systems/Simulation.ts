@@ -14,7 +14,7 @@ import {
   SUN_REWARD_TTL,
 } from '../powers/rewards';
 import type { SunReward } from '../powers/rewards';
-import { tileCenterAngle, tileIndexAtAngle, wrapPositive } from '../world/arc';
+import { TILE_ANGLE, tileCenterAngle, tileIndexAtAngle, wrapPositive } from '../world/arc';
 import { TERRAIN_ACTION_DEFS, TerrainType } from '../world/terrain';
 import type { TerrainAction } from '../world/terrain';
 import { World } from '../world/World';
@@ -251,7 +251,7 @@ export class Simulation implements SimulationContext {
   debugSpawnFollower(): Follower {
     const altar = getAltar(this.state.buildings);
     const center = tileCenterAngle(altar?.tileIndex ?? 0);
-    const angle = wrapPositive(center + (Math.random() * 2 - 1) * 0.12);
+    const angle = wrapPositive(center + (Math.random() * 2 - 1) * TILE_ANGLE * 1.53);
     return this.followers.spawn(angle, { wishCooldown: firstWishCooldown() });
   }
 
@@ -352,7 +352,7 @@ export class Simulation implements SimulationContext {
             ? houses[Math.floor(Math.random() * houses.length)]
             : getAltar(state.buildings);
         const baseAngle = source ? tileCenterAngle(source.tileIndex) : tileCenterAngle(0);
-        const angle = wrapPositive(baseAngle + (Math.random() * 2 - 1) * 0.11);
+        const angle = wrapPositive(baseAngle + (Math.random() * 2 - 1) * TILE_ANGLE * 1.4);
         this.followers.spawn(angle, { wishCooldown: firstWishCooldown() });
         state.spawnTimer = 35 + Math.random() * 20;
       }

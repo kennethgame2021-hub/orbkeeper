@@ -7,7 +7,7 @@ describe('2D planet terrain generation', () => {
     expect(createTiles(DEFAULT_WORLD_SEED)).toEqual(createTiles(DEFAULT_WORLD_SEED));
   });
 
-  it('creates 80 valid tiles with every terrain type present', () => {
+  it(`creates ${TILE_COUNT} valid tiles with every terrain type present`, () => {
     const tiles = createTiles(DEFAULT_WORLD_SEED);
     expect(tiles).toHaveLength(TILE_COUNT);
     const counts = new Map<TerrainType, number>();
@@ -27,7 +27,7 @@ describe('2D planet terrain generation', () => {
   it('keeps the starting zone buildable and free of obstacles', () => {
     const tiles = createTiles(DEFAULT_WORLD_SEED);
     for (let index = 0; index < TILE_COUNT; index += 1) {
-      if (Math.abs(tileDelta(0, index)) <= 7) {
+      if (Math.abs(tileDelta(0, index)) <= 10) {
         expect(TERRAIN_INFO[tiles[index].terrain].buildable).toBe(true);
         expect(tiles[index].fire).toBe(0);
         expect(tiles[index].plantGrowth === 0 || tiles[index].plant === 'grass').toBe(true);
