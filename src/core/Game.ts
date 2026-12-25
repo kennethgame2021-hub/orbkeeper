@@ -493,54 +493,24 @@ export class Game {
   }
 
   private createToolHandler(tool: Tool): SurfaceToolHandler | null {
-    if (tool.kind === 'move') {
-      return null;
-    }
     if (tool.kind === 'power') {
       return this.createPowerHandler(tool.power);
     }
-    if (tool.kind === 'terrain') {
-      return this.createTerrainHandler(tool.action);
-    }
-    return this.createBuildHandler(tool.building);
-  }
-
-  private createTerrainHandler(action: TerrainAction): SurfaceToolHandler {
-    return {
-      onStart: (pointer: SurfacePointer) => {
-        if (this.tryCollectRewardAt(pointer.clientX, pointer.clientY)) {
-          this.preview = null;
-          return;
-        }
-        const angle = this.clientXToAngle(pointer.clientX);
-        const tileIndex = tileIndexAtAngle(angle);
-        const result = this.simulation.shapeTerrain(action, tileIndex);
-        if (result.ok) {
-          this.preview = null;
-          this.hoverKey = '';
-          this.refreshHud(true);
-        } else {
-          this.hud.toast(result.reason, 'warn');
-          this.audio.play('error');
-          this.preview = this.terrainPreview(action, tileIndex);
-        }
-      },
-      onMove: (pointer: SurfacePointer) => {
-        const angle = this.clientXToAngle(pointer.clientX);
-        this.preview = this.terrainPreview(action, tileIndexAtAngle(angle));
-      },
-      onEnd: () => {
-        this.preview = null;
-      },
-      onCancel: () => {
-        this.preview = null;
-      },
-    };
+    return null;
   }
 
   private createPowerHandler(power: PowerType): SurfaceToolHandler {
     let castId: number | null = null;
     let castPointerId: number | null = null;
+    let castSucceeded = false;
+
+    const returnToMove = (): void => {
+      queueMicrotask(() => {
+        if (this.activeTool.kind === 'power' && this.activeTool.power === power) {
+          this.selectTool({ kind: 'move' });
+        }
+      });
+    };
 
     return {
       onStart: (pointer: SurfacePointer) => {
@@ -550,7 +520,7 @@ export class Game {
         }
         const angle = this.clientXToAngle(pointer.clientX);
         if (power === 'lightning') {
-          this.simulation.powers.cast('lightning', angle);
+          castSucceeded = this.simulation.powers.cast('lightning', angle) !== null;
           this.preview = null;
           this.hoverKey = '';
           return;
@@ -559,6 +529,7 @@ export class Game {
         if (effect) {
           castId = effect.id;
           castPointerId = pointer.pointerId;
+          castSucceeded = true;
           this.preview = null;
         }
       },
@@ -573,46 +544,48 @@ export class Game {
           castPointerId = null;
         }
         this.preview = null;
+        if (castSucceeded) {
+          castSucceeded = false;
+          returnToMove();
+        }
       },
       onCancel: () => {
         castId = null;
         castPointerId = null;
+        castSucceeded = false;
         this.preview = null;
       },
     };
   }
 
-  private createBuildHandler(building: BuildingType): SurfaceToolHandler {
-    return {
-      onStart: (pointer: SurfacePointer) => {
-        if (this.tryCollectRewardAt(pointer.clientX, pointer.clientY)) {
-          this.preview = null;
-          return;
-        }
-        const angle = this.clientXToAngle(pointer.clientX);
-        const tileIndex = tileIndexAtAngle(angle);
-        const result = this.simulation.buildings.place(building, tileIndex);
-        if (result.ok) {
-          this.preview = null;
-          this.hoverKey = '';
-          this.refreshHud(true);
-        } else {
-          this.hud.toast(result.reason, 'warn');
-          this.audio.play('error');
-          this.preview = this.buildPreview(building, tileIndex);
-        }
-      },
-      onMove: (pointer: SurfacePointer) => {
-        const angle = this.clientXToAngle(pointer.clientX);
-        this.preview = this.buildPreview(building, tileIndexAtAngle(angle));
-      },
-      onEnd: () => {
-        this.preview = null;
-      },
-      onCancel: () => {
-        this.preview = null;
-      },
-    };
+  private placeBuildingAt(building: BuildingType, clientX: number): void {
+    const angle = this.clientXToAngle(clientX);
+    const tileIndex = tileIndexAtAngle(angle);
+    const result = this.simulation.buildings.place(building, tileIndex);
+    this.hoverKey = '';
+    if (result.ok) {
+      this.preview = null;
+      this.refreshHud(true);
+    } else {
+      this.hud.toast(result.reason, 'warn');
+      this.audio.play('error');
+      this.preview = this.buildPreview(building, tileIndex);
+    }
+  }
+
+  private shapeTerrainAt(action: TerrainAction, clientX: number): void {
+    const angle = this.clientXToAngle(clientX);
+    const tileIndex = tileIndexAtAngle(angle);
+    const result = this.simulation.shapeTerrain(action, tileIndex);
+    this.hoverKey = '';
+    if (result.ok) {
+      this.preview = null;
+      this.refreshHud(true);
+    } else {
+      this.hud.toast(result.reason, 'warn');
+      this.audio.play('error');
+      this.preview = this.terrainPreview(action, tileIndex);
+    }
   }
 
   private rewardAtLocal(localX: number, localY: number): SunReward | null {
@@ -735,6 +708,14 @@ export class Game {
     if (this.tryCollectRewardAt(clientX, clientY)) {
       this.hoverKey = '';
       this.hover = null;
+      return;
+    }
+    if (this.activeTool.kind === 'build') {
+      this.placeBuildingAt(this.activeTool.building, clientX);
+      return;
+    }
+    if (this.activeTool.kind === 'terrain') {
+      this.shapeTerrainAt(this.activeTool.action, clientX);
       return;
     }
     const local = this.clientToLocal(clientX, clientY);

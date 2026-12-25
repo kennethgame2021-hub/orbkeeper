@@ -510,3 +510,10 @@ src/
 - `AudioSynth` 的 `humSyllable`（嗚～哼唱）改為 `cooSyllable`：三角波主體（throat）＋鋸齒波泛音（reed，增益 0.34）混合，經低通 1150 Hz 圓潤化，再送入 /u/ 母音 formant 濾波器（350／720／2250 Hz）與 420 Hz 暖聲路徑；音高由 `0.8×f → 1.07×f（短促起音）→ 1.02×f → 0.84×f` 形成「咕」的圓潤滑音，另加 5.6 Hz 輕微顫音（±1.2% 音高）。
 - **震音（tremolo）**：新增 8.8–11.4 Hz（依信徒 `variant` 變化）正弦 LFO 經深度 0.46 的增益節點接到 `tremoloStage.gain`（基準 1，範圍 0.54–1.46，不會破音或出現負增益），起音淡入、尾段淡出；`bask` 事件依序呼叫三個音節（0.25 秒、0.24 秒、0.56 秒的短－短－長「咕、咕、咕～」），基準音高 226–302 Hz（依 `variant`），每信徒音色不同；事件名稱、`variant` 與 `SimEvent` 介面不變，`simulation.test` 無需改動。
 - **驗證**：`npm.cmd test` 9 個檔案、78 項通過，`npm.cmd run build` 通過；headless Edge 實測 `AudioContext running` 下 3 位信徒享受日照共觸發 5 次 `bask`（3 種 `variant`：0.81／0.46／0.12，全部成功呼叫 `AudioSynth` 無例外）、掉出 3 顆獎勵小太陽、無 Console 錯誤。README 日照享受、音效與實測描述同步改為震音「咕咕咕」。
+
+## 14. 2026-12-25 更新（建造工具可拖曳轉動星球、神蹟施放後自動回移動）
+
+- **建造／地形工具可直接拖曳平移星球**：`Game.createToolHandler` 僅在 `tool.kind === 'power'` 時回傳 handler，建造與地形改造工具改回傳 `null`，讓 `InputRouter` 走既有的 `pending → pan / tap` 手勢：拖曳超過 4px（滑鼠）或 9px（觸控）即平移星球並清除預覽，短按（≤5px／10px、650ms 內）才觸發 `handleTap`。`handleTap` 依 `activeTool` 分派到新增的 `placeBuildingAt(building, clientX)` 或 `shapeTerrainAt(action, clientX)`；獎勵小太陽仍優先於建造判定。原本的 `createBuildHandler`／`createTerrainHandler` 已移除；`handleHover` 的滑鼠預覽、齒輪提示與通知不變。建造工具放置後保持啟用方便連續建設，拖曳時不會誤放。
+- **神蹟施放後自動回到移動工具**：`createPowerHandler` 新增 `castSucceeded`；`onStart` 施放成功才設為 true（魔力不足或點到獎勵小太陽不設），`onEnd` 成功時透過 `queueMicrotask` 呼叫 `selectTool({ kind: 'move' })`（確認目前仍是同一個神蹟工具才切換，避免微任務前被其他操作改掉）；區域神蹟仍可在按住期間拖曳移動效果，放開後才自動跳回移動；`onCancel`（第二指加入等）只清除狀態、不自動切換，維持原本工具。
+- **提示文字**：`Hud.updateHint` 的建造／地形提示加入「拖曳可轉動星球」，神蹟提示改為「施放後自動回到移動」；建造托盤說明加上「（可拖曳轉動星球）」。README 操作表、手勢規則與神蹟按鈕說明同步更新。
+- **驗證**：`npm.cmd run typecheck`、`npm.cmd test`（9 檔案、78 項）、`npm.cmd run build` 通過；headless Edge CDP 桌機 1280×820 與手機 390×844 觸控實測（詳見 README「已做的瀏覽器實測」）：選建築後拖曳可轉動星球且不誤放、短按成功放置；四神蹟各施放一次後 `activeTool` 與高亮按鈕自動回到 `move`；全程無 Console 錯誤。

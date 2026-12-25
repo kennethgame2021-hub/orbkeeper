@@ -843,7 +843,7 @@ export class Hud {
       <section class="build-tray panel" data-tray aria-label="建造選單">
         <div class="tray-head">
           <span class="tray-title">建造</span>
-          <span class="tray-note">選擇建築或地形改造後，點擊星球上放置</span>
+          <span class="tray-note">選擇建築或地形改造後，點擊星球上放置（可拖曳轉動星球）</span>
         </div>
         <div class="tray-grid">${trayCards}</div>
         <div class="tray-terrain">
@@ -1030,16 +1030,16 @@ export class Hud {
       text = '選擇建築或地形改造 · 點選「移動」或再次點擊「建造」可收起';
     } else if (this.currentTool.kind === 'build') {
       const def = BUILDING_DEFS[this.currentTool.building];
-      text = `${def.name}：點擊空地放置（${def.cost} 信仰）· 點「建造」可換建築・「移動」取消`;
+      text = `${def.name}：點擊空地放置（${def.cost} 信仰）· 拖曳可轉動星球 · 點「建造」可換建築／「移動」取消`;
     } else if (this.currentTool.kind === 'terrain') {
       const def = TERRAIN_ACTION_DEFS[this.currentTool.action];
-      text = `${def.name}：${def.hint}（${def.cost} 信仰）· 點選「移動」可取消`;
+      text = `${def.name}：${def.hint}（${def.cost} 信仰）· 拖曳可轉動星球 · 點「移動」可取消`;
     } else if (this.currentTool.kind === 'power') {
       const def = POWER_DEFS[this.currentTool.power];
       if (def.gesture === 'point') {
-        text = `${def.name}：點擊星球落雷（${def.cost} 魔力）· 再按一次取消`;
+        text = `${def.name}：點擊星球落雷（${def.cost} 魔力）· 施放後自動回到移動`;
       } else {
-        text = `${def.name}：點擊或拖曳星球施放（${def.cost} 魔力）· 再按一次取消`;
+        text = `${def.name}：點擊或按住拖曳星球施放（${def.cost} 魔力）· 施放後自動回到移動`;
       }
     } else if (coarse) {
       text = '拖曳星球／信徒／建築 · 靠左右邊緣自動轉動星球 · 雙指縮放';
